@@ -18,8 +18,8 @@ describe('IntentParser', () => {
 
   describe('parse', () => {
     describe('cancel intent', () => {
-      it('should detect cancel keywords', () => {
-        const cancelMessages = ['cancel', 'stop', 'no', 'nevermind', 'quit', 'exit'];
+      it('should detect strong cancel keywords anywhere in a message', () => {
+        const cancelMessages = ['cancel', 'nevermind', 'quit', 'exit', 'cancel the search'];
 
         cancelMessages.forEach((message) => {
           const result = parser.parse(message);
@@ -27,9 +27,23 @@ describe('IntentParser', () => {
         });
       });
 
+      it('should only treat weak keywords as cancel when the message IS the keyword', () => {
+        // Weak keywords ("no", "stop") cancel as standalone replies only
+        expect(parser.parse('no')).toEqual({ intent: 'cancel' });
+        expect(parser.parse('stop')).toEqual({ intent: 'cancel' });
+        expect(parser.parse('no!')).toEqual({ intent: 'cancel' });
+
+        // ...but not as part of a longer message, e.g. media titles
+        expect(parser.parse('no paradise if you are killed by a woman').intent).not.toBe(
+          'cancel'
+        );
+        expect(parser.parse('no, watch the Matrix instead').intent).not.toBe('cancel');
+        expect(parser.parse('stopping point 2021').intent).not.toBe('cancel');
+      });
+
       it('should be case insensitive for cancel', () => {
-        const result = parser.parse('CANCEL');
-        expect(result).toEqual({ intent: 'cancel' });
+        expect(parser.parse('CANCEL')).toEqual({ intent: 'cancel' });
+        expect(parser.parse('NO')).toEqual({ intent: 'cancel' });
       });
     });
 
@@ -81,7 +95,7 @@ describe('IntentParser', () => {
       });
 
       it('should detect negative confirmation', () => {
-        // 'no' is actually in cancel keywords, so it's cancel
+        // 'no' and 'stop' are weak cancel keywords, so they cancel directly
         expect(parser.parse('no')).toEqual({ intent: 'cancel' });
         expect(parser.parse('stop')).toEqual({ intent: 'cancel' });
       });

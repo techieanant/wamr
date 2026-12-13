@@ -56,9 +56,16 @@ const SERIES_KEYWORDS = [
 ];
 
 /**
- * Keywords for detecting cancellation
+ * Keywords for detecting cancellation.
+ * Strong keywords cancel whenever they appear anywhere in a message.
  */
-const CANCEL_KEYWORDS = ['cancel', 'stop', 'no', 'nevermind', 'never mind', 'quit', 'exit'];
+const STRONG_CANCEL_KEYWORDS = ['cancel', 'nevermind', 'never mind', 'quit', 'exit'];
+/**
+ * Weak cancellation keywords ("no", "stop") are only treated as cancellations
+ * when the message IS the keyword. A substring match would cancel searches for
+ * titles containing them (e.g. "No Paradise If You Are Killed by a Woman").
+ */
+const WEAK_CANCEL_KEYWORDS = ['no', 'stop'];
 
 /**
  * Keywords for detecting confirmation
@@ -136,31 +143,36 @@ export class IntentParser {
   }
 
   /**
-   * Check if message is a cancellation request
+   * Check if message is a cancellation request.
+   * Strong keywords cancel anywhere in the message; weak keywords ("no", "stop")
+   * only cancel when the message is essentially just that keyword, so titles
+   * containing them (e.g. "No Paradise If You Are Killed by a Woman") aren't
+   * cancelled.
    */
   private isCancelIntent(message: string): boolean {
-    return CANCEL_KEYWORDS.some((keyword) => {
-      const regex = new RegExp(`\\b${keyword}\\b`, 'i');
-      return regex.test(message);
-    });
+    return (
+      STRONG_CANCEL_KEYWORDS.some((keyword) => {
+        const regex = new RegExp(`\\b${keyword}\\b`, 'i');
+        return regex.test(message);
+      }) ||
+      WEAK_CANCEL_KEYWORDS.some((keyword) => {
+        const regex = new RegExp(`^${keyword}[.!]?$`, 'i');
+        return regex.test(message);
+      })
+    );
   }
 
   /**
    * Check if message is a confirmation response
    */
   private isConfirmationIntent(message: string): boolean {
-    // Check if message contains yes/no keywords
+    // Check if message contains yes keywords
     const hasConfirmKeyword = CONFIRM_KEYWORDS.some((keyword) => {
       const regex = new RegExp(`\\b${keyword}\\b`, 'i');
       return regex.test(message);
     });
 
-    const hasCancelKeyword = CANCEL_KEYWORDS.some((keyword) => {
-      const regex = new RegExp(`\\b${keyword}\\b`, 'i');
-      return regex.test(message);
-    });
-
-    return hasConfirmKeyword || hasCancelKeyword;
+    return hasConfirmKeyword;
   }
 
   /**
