@@ -7,6 +7,7 @@ import { SonarrClient } from '../../../../src/services/integrations/sonarr.clien
 import { OverseerrClient } from '../../../../src/services/integrations/overseerr.client';
 import { mediaServiceConfigRepository } from '../../../../src/repositories/media-service-config.repository';
 import { encryptionService } from '../../../../src/services/encryption/encryption.service';
+import { settingRepository } from '../../../../src/repositories/setting.repository';
 import type { NormalizedResult } from '../../../../src/types/media-result.types';
 
 // Mock all dependencies
@@ -59,15 +60,23 @@ vi.mock('../../../../src/services/media-search/result-normalizer', () => ({
   },
 }));
 
+vi.mock('../../../../src/repositories/setting.repository', () => ({
+  settingRepository: {
+    findByKey: vi.fn(),
+    upsert: vi.fn(),
+  },
+}));
+
 describe('MediaSearchService', () => {
   let mockRadarrClient: any;
   let mockSonarrClient: any;
   let mockOverseerrClient: any;
 
-  beforeEach(() => {
-    vi.clearAllMocks();
+    beforeEach(() => {
+      vi.clearAllMocks();
+      (settingRepository.findByKey as any).mockResolvedValue(null);
 
-    // Setup mock clients
+      // Setup mock clients
     mockRadarrClient = {
       searchMovies: vi.fn(),
     };
@@ -292,13 +301,9 @@ describe('MediaSearchService', () => {
       vi.mocked(mediaServiceConfigRepository.findEnabledByType).mockResolvedValue([mockConfigs[0]]);
       vi.mocked(encryptionService.decrypt).mockReturnValue('decrypted-key');
 
-      // Mock timeout
-      mockRadarrClient.searchMovies.mockImplementation(
-        () =>
-          new Promise((_, reject) => {
-            setTimeout(() => reject(new Error('Search timeout')), 3000);
-          })
-      );
+      // Mock timeout: reject immediately. The searchService-level 8s race
+      // uses a real timer that would exceed the 5s vitest timeout.
+      mockRadarrClient.searchMovies.mockRejectedValue(new Error('Search timeout'));
 
       vi.mocked(resultNormalizerService.combineAndProcess).mockReturnValue([]);
 
@@ -423,6 +428,222 @@ describe('MediaSearchService', () => {
         'test query',
         'relevance'
       );
+    });
+
+    describe('fuzzy retry', () => {
+      const mockConfig = {
+        id: 1,
+        name: 'Test Radarr',
+        serviceType: 'radarr' as const,
+        baseUrl: 'http://radarr:7878',
+        apiKeyEncrypted: 'encrypted-key',
+        enabled: true,
+        priorityOrder: 1,
+        maxResults: 10,
+        qualityProfileId: 1,
+        rootFolderPath: '/movies',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      const typoResult = {
+        title: 'Inseptin',
+        year: 2010,
+        mediaType: 'movie' as const,
+        tmdbId: 123,
+        tvdbId: null,
+        imdbId: null,
+        overview: 'A mind-bending thriller',
+        posterPath: '/poster.jpg',
+        source: 'radarr' as const,
+      };
+
+      beforeEach(() => {
+        vi.mocked(cacheService.get).mockReturnValue(null);
+        vi.mocked(mediaServiceConfigRepository.findAll).mockResolvedValue([mockConfig]);
+        vi.mocked(mediaServiceConfigRepository.findEnabledByType).mockResolvedValue([mockConfig]);
+        vi.mocked(encryptionService.decrypt).mockReturnValue('decrypted-key');
+      });
+
+      it('should correct a typo query and return results for the corrected spelling', async () => {
+        // First call (original query) returns nothing; fuzzy retry finds
+        // results. Candidates are grouped by edit TYPE: substitutions come
+        // first, and within a position the near-keyboard pair (s→c) leads.
+        // So the first candidate tried is "enseptin" (s→a substitution at
+        // position 0), not the position-0 insertion "ainseptin".
+        mockRadarrClient.searchMovies
+          .mockResolvedValueOnce([])
+          .mockResolvedValue([{ title: 'Inseptin', year: 2010 }]);
+        vi.mocked(resultNormalizerService.combineAndProcess)
+          .mockReturnValueOnce([])
+          .mockReturnValue([typoResult]);
+
+        const result = await mediaSearchService.search('movie', 'inseptin', false);
+
+        expect(result.results).toEqual([typoResult]);
+        expect(result.correctedQuery).toBe('enseptin');
+        expect(result.suggestions).toBeUndefined();
+        expect(result.fromCache).toBe(false);
+        // Successful variant cached under the original query
+        expect(cacheService.set).toHaveBeenCalledWith('movie', 'inseptin', [typoResult]);
+      });
+
+      it('should suggest real titles when a fuzzy variant looks similar but stays below the correction threshold', async () => {
+        // "inseptin" → substitution candidate "inceptin" (position 2,
+        // s→c): the variant finds "Inceptor" (trigram similarity vs the
+        // original query 0.25 — above the suggestion threshold 0.20, below
+        // the correction threshold 0.35), so the TITLE is offered as a
+        // suggestion. Suggestions are real titles: replying with one
+        // re-searches the actual movie.
+        // NOTE: retryWithFuzzyQueries passes the ORIGINAL query to
+        // combineAndProcess, so the mock keys off the radarr input results.
+        mockRadarrClient.searchMovies.mockImplementation(async (q: string) =>
+          q === 'inceptin' ? [{ title: 'Inceptor', year: 1995, mediaType: 'movie' as const }] : []
+        );
+        vi.mocked(resultNormalizerService.combineAndProcess).mockImplementation(
+          (
+            radarrResults: unknown,
+            _sonarrResults: unknown,
+            _overseerrResults: unknown,
+            _maxResults: unknown,
+            _query: unknown,
+            _sortMode: unknown
+          ) =>
+            Array.isArray(radarrResults) && radarrResults.length > 0
+              ? [
+                  {
+                    title: 'Inceptor',
+                    year: 1995,
+                    mediaType: 'movie' as const,
+                    tmdbId: 807,
+                    tvdbId: null,
+                    imdbId: null,
+                    overview: null,
+                    posterPath: null,
+                    source: 'radarr' as const,
+                  },
+                ]
+              : []
+        );
+
+        const result = await mediaSearchService.search('movie', 'inseptin', false);
+
+        expect(result.results).toEqual([]);
+        expect(result.correctedQuery).toBeUndefined();
+        expect(result.suggestions).toEqual(['Inceptor']);
+      });
+
+      it('should fall back to a prefix search when the typo is not one edit away', async () => {
+        // "incepton" is not one edit away from a searchable form within the
+        // candidate budget. The prefix fallback searches "incept" (70% of the
+        // word) and accepts the strong match (trigram sim 0.75 ≥ 0.35).
+        // Only the prefix search returns results; candidate variants return
+        // nothing (original query returns nothing by construction).
+        mockRadarrClient.searchMovies.mockImplementation(async (q: string) =>
+          q === 'incept' ? [{ title: 'Inception', year: 2010, mediaType: 'movie' as const }] : []
+        );
+        vi.mocked(resultNormalizerService.combineAndProcess).mockImplementation(
+          (
+            radarrResults: unknown,
+            _sonarrResults: unknown,
+            _overseerrResults: unknown,
+            _maxResults: unknown,
+            _query: unknown,
+            _sortMode: unknown
+          ) => {
+            if (Array.isArray(radarrResults) && radarrResults.length > 0) {
+              return [
+                {
+                  title: 'Inception',
+                  year: 2010,
+                  mediaType: 'movie' as const,
+                  tmdbId: 27205,
+                  tvdbId: null,
+                  imdbId: null,
+                  overview: null,
+                  posterPath: null,
+                  source: 'radarr' as const,
+                },
+              ];
+            }
+            return [];
+          }
+        );
+
+        const result = await mediaSearchService.search('movie', 'incepton', false);
+
+        expect(result.results).toHaveLength(1);
+        // The prefix fallback records the matched title, not the prefix
+        expect(result.correctedQuery).toBe('Inception');
+        expect(result.suggestions).toBeUndefined();
+      });
+
+      it('should suggest titles from a shorter prefix when the 70% prefix returns nothing', async () => {
+        // "inseptin" → 70% prefix "insept" matches nothing; the short prefix
+        // "inse" finds "Inside" (trigram similarity 0.30 vs the original
+        // query — above the suggestion threshold 0.20, below the correction
+        // threshold 0.35), so the title is offered as a suggestion.
+        mockRadarrClient.searchMovies.mockImplementation(async (q: string) =>
+          q === 'inse' ? [{ title: 'Inside', year: 2015, mediaType: 'movie' as const }] : []
+        );
+        vi.mocked(resultNormalizerService.combineAndProcess).mockImplementation(
+          (
+            radarrResults: unknown,
+            _sonarrResults: unknown,
+            _overseerrResults: unknown,
+            _maxResults: unknown,
+            _query: unknown,
+            _sortMode: unknown
+          ) =>
+            Array.isArray(radarrResults) && radarrResults.length > 0
+              ? [
+                  {
+                    title: 'Inside',
+                    year: 2015,
+                    mediaType: 'movie' as const,
+                    tmdbId: 307081,
+                    tvdbId: null,
+                    imdbId: null,
+                    overview: null,
+                    posterPath: null,
+                    source: 'radarr' as const,
+                  },
+                ]
+              : []
+        );
+
+        const result = await mediaSearchService.search('movie', 'inseptin', false);
+
+        expect(result.results).toEqual([]);
+        expect(result.correctedQuery).toBeUndefined();
+        expect(result.suggestions).toEqual(['Inside']);
+        // The shorter prefix search actually ran with the ORIGINAL client
+        expect(mockRadarrClient.searchMovies).toHaveBeenCalledWith('inse');
+      });
+
+      it('should not fuzzy retry when the original query already found results', async () => {
+        mockRadarrClient.searchMovies.mockResolvedValue([{ title: 'Inception', year: 2010 }]);
+        vi.mocked(resultNormalizerService.combineAndProcess).mockReturnValue(mockResults);
+
+        const result = await mediaSearchService.search('movie', 'inception', false);
+
+        expect(result.results).toEqual(mockResults);
+        expect(result.correctedQuery).toBeUndefined();
+        expect(result.suggestions).toBeUndefined();
+        // Only the original search ran — no fuzzy retry
+        expect(mockRadarrClient.searchMovies).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not fuzzy retry when results came from cache', async () => {
+        vi.mocked(cacheService.get).mockReturnValue(mockResults);
+        mockRadarrClient.searchMovies.mockResolvedValue([]);
+
+        const result = await mediaSearchService.search('movie', 'inception', false);
+
+        expect(result.results).toEqual(mockResults);
+        expect(result.fromCache).toBe(true);
+        expect(mockRadarrClient.searchMovies).not.toHaveBeenCalled();
+      });
     });
   });
 

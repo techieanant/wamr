@@ -22,6 +22,8 @@ vi.mock('../src/config/environment', () => ({
     LOG_LEVEL: 'info',
     WHATSAPP_SESSION_PATH: './.wwebjs_auth',
     MEDIA_MONITORING_INTERVAL_MS: 300000,
+    PENDING_REMINDER_ENABLED: true,
+    PENDING_REMINDER_INTERVAL_HOURS: 24,
     ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', // 64 hex chars = 32 bytes
   },
 }));

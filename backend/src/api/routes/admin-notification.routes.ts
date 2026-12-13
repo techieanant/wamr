@@ -4,6 +4,7 @@ import {
   getAdminNotificationConfig,
   setAdminNotificationPhone,
   setAdminNotificationEnabled,
+  setAdminReminderInterval,
   sendTestNotification,
 } from '../controllers/admin-notification.controller.js';
 
@@ -31,6 +32,12 @@ router.put('/phone', setAdminNotificationPhone);
  * Enable or disable admin notifications
  */
 router.put('/enabled', setAdminNotificationEnabled);
+
+/**
+ * PUT /api/admin-notifications/reminder-interval
+ * Set the pending-reminder digest interval (hours)
+ */
+router.put('/reminder-interval', setAdminReminderInterval);
 
 /**
  * POST /api/admin-notifications/test

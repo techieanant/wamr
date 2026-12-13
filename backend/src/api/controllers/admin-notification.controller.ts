@@ -29,6 +29,7 @@ export async function getAdminNotificationConfig(
         enabled: config.enabled,
         isConfigured,
         whatsappConnected,
+        reminderIntervalHours: config.reminderIntervalHours,
       },
     });
   } catch (error) {
@@ -152,6 +153,38 @@ export async function setAdminNotificationEnabled(
     });
   } catch (error) {
     logger.error({ error }, 'Failed to set admin notification enabled status');
+    next(error);
+  }
+}
+
+/**
+ * Set the pending-reminder digest interval (hours). Re-arms the ticker.
+ */
+export async function setAdminReminderInterval(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const { hours } = req.body;
+
+    const parsed = typeof hours === 'string' ? Number(hours) : hours;
+    if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed <= 0) {
+      res.status(400).json({
+        success: false,
+        message: 'hours must be a positive number',
+      });
+      return;
+    }
+
+    const stored = await adminNotificationService.setReminderIntervalHours(parsed);
+
+    res.json({
+      success: true,
+      data: { reminderIntervalHours: stored },
+    });
+  } catch (error) {
+    logger.error({ error }, 'Failed to set admin reminder interval');
     next(error);
   }
 }

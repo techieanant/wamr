@@ -27,6 +27,7 @@ import { whatsappSessionService } from './services/whatsapp/whatsapp-session.ser
 import { messageHandlerService } from './services/whatsapp/message-handler.service';
 import { mediaMonitoringService } from './services/media-monitoring/media-monitoring.service';
 import { broadcastSchedulerService } from './services/broadcast/broadcast-scheduler.service';
+import { adminNotificationService } from './services/notifications/admin-notification.service';
 import { conversationSessionRepository } from './repositories/conversation-session.repository';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -190,6 +191,12 @@ async function startServer(): Promise<HttpServer> {
     logger.info('Starting broadcast scheduler');
     broadcastSchedulerService.start();
 
+    // Start pending-reminder ticker (digests PENDING requests to admin)
+    logger.info('Starting pending request reminder ticker');
+    adminNotificationService
+      .startPendingReminderTicker()
+      .catch((e) => logger.error({ error: e }, 'Pending request reminder ticker failed to start'));
+
     // Periodically clean up expired conversation sessions (every hour)
     setInterval(
       () => {
@@ -236,6 +243,10 @@ function setupGracefulShutdown(httpServer: HttpServer): void {
       // Stop media monitoring service
       logger.info('Stopping media monitoring service');
       mediaMonitoringService.stop();
+
+      // Stop pending-reminder ticker
+      logger.info('Stopping pending request reminder ticker');
+      adminNotificationService.stopPendingReminderTicker();
 
       // Close WhatsApp connection
       await whatsappClientService.disconnect();

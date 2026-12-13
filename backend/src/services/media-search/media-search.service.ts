@@ -6,7 +6,21 @@
  */
 
 import { logger } from '../../config/logger';
-import type { MediaType, NormalizedResult, SortMode } from '../../types/media-result.types';
+import type {
+  MediaType,
+  NormalizedResult,
+  RadarrMovieResult,
+  SonarrSeriesResult,
+  OverseerrSearchResult,
+  SortMode,
+} from '../../types/media-result.types';
+import {
+  generateFuzzyCandidates,
+  fuzzyMatchScore,
+  FUZZY_CORRECTION_THRESHOLD,
+  FUZZY_SUGGESTION_THRESHOLD,
+  MAX_FUZZY_CANDIDATES,
+} from '../../types/media-result.types';
 import { mediaServiceConfigRepository } from '../../repositories/media-service-config.repository';
 import { encryptionService } from '../encryption/encryption.service';
 import { RadarrClient } from '../integrations/radarr.client';
@@ -25,6 +39,10 @@ export interface MediaSearchResult {
   failedServices: string[];
   fromCache: boolean;
   searchDuration: number;
+  /** Set when the original query returned nothing but a fuzzy variant matched. */
+  correctedQuery?: string;
+  /** Candidate query variants that looked similar (shown as "did you mean"). */
+  suggestions?: string[];
 }
 
 /**
@@ -177,7 +195,40 @@ class MediaSearchService {
       cacheService.set(mediaType, query, normalizedResults);
     }
 
-    const searchDuration = Date.now() - startTime;
+    let searchDuration = Date.now() - startTime;
+
+    // Original query found nothing → try fuzzy variants (typos, year hints,
+    // over-specified titles). Skipped when results came from cache.
+    if (normalizedResults.length === 0) {
+      const fuzzy = await this.retryWithFuzzyQueries(
+        query,
+        effectiveMediaType,
+        servicesToSearch,
+        maxResults,
+        sortMode,
+        mediaType
+      );
+
+      if (fuzzy.results.length > 0 || fuzzy.suggestions.length > 0) {
+        searchDuration = Date.now() - startTime;
+        logger.info('Fuzzy retry produced matches', {
+          mediaType,
+          query,
+          correctedQuery: fuzzy.correctedQuery,
+          suggestions: fuzzy.suggestions,
+        });
+
+        return {
+          results: fuzzy.results,
+          searchedServices,
+          failedServices,
+          fromCache: false,
+          searchDuration,
+          ...(fuzzy.correctedQuery ? { correctedQuery: fuzzy.correctedQuery } : {}),
+          ...(fuzzy.suggestions.length > 0 ? { suggestions: fuzzy.suggestions } : {}),
+        };
+      }
+    }
 
     logger.info('Media search completed', {
       mediaType,
@@ -194,6 +245,264 @@ class MediaSearchService {
       failedServices,
       fromCache: false,
       searchDuration,
+    };
+  }
+
+  /**
+   * Retry a zero-result search with candidate query variants (typo tolerance).
+   * Candidates that produce matching results are returned as the search
+   * result (with the best one flagged as `correctedQuery`); candidates that
+   * look similar but do not cross the correction threshold become
+   * `suggestions` for a "did you mean" prompt.
+   */
+  private async retryWithFuzzyQueries(
+    query: string,
+    effectiveMediaType: MediaType,
+    servicesToSearch: string[],
+    maxResults: number,
+    sortMode: SortMode,
+    mediaType: MediaType
+  ): Promise<{
+    results: NormalizedResult[];
+    correctedQuery?: string;
+    suggestions: string[];
+  }> {
+    const candidates = generateFuzzyCandidates(query).slice(0, MAX_FUZZY_CANDIDATES * 3);
+    if (candidates.length === 0) {
+      return { results: [], suggestions: [] };
+    }
+
+    const results: NormalizedResult[] = [];
+    let correctedQuery: string | undefined;
+    const suggestionKeys = new Set<string>();
+    let attempts = 0;
+
+    // Candidates that were tried but returned nothing. Used by the prefix
+    // fallback to try each candidate's truncated prefix: a truncation may
+    // substring-match the real title even when the full candidate doesn't.
+    // Example: "inseptin" → candidate "inceptin" (no substring match) →
+    // prefix "incept" (DOES substring-match "Inception").
+    // Similarity-to-original ranking is NOT used to pick one: insertions
+    // always score higher there, which would hide the substitution that
+    // actually matches.
+    const emptyCandidates: string[] = [];
+
+    // Suggestions are REAL titles the user could search for directly — the
+    // searches that produced them already happened, so a suggestion costs
+    // nothing extra when the user replies with it. Collect candidates, keep
+    // the titles scoring best against the original query.
+    const titleCandidates: string[] = [];
+    const recordTitleCandidates = (list: NormalizedResult[]) => {
+      for (const r of list) {
+        if (r.title) titleCandidates.push(r.title);
+      }
+    };
+    const pickSuggestions = (): string[] => {
+      const scored = titleCandidates
+        .map((title) => ({ title, score: fuzzyMatchScore(query, title) }))
+        .filter((t) => t.score >= FUZZY_SUGGESTION_THRESHOLD)
+        .sort((a, b) => b.score - a.score);
+      const picked: string[] = [];
+      for (const { title } of scored) {
+        const key = title.toLowerCase();
+        if (suggestionKeys.has(key)) continue;
+        suggestionKeys.add(key);
+        picked.push(title);
+        if (picked.length >= 3) break;
+      }
+      return picked;
+    };
+
+    for (const candidate of candidates) {
+      if (attempts >= MAX_FUZZY_CANDIDATES) break;
+      attempts++;
+
+      logger.debug({ query, candidate }, 'Fuzzy retry: trying candidate query');
+
+      const searchPromises = servicesToSearch.map((serviceType) =>
+        this.searchService(
+          serviceType as 'radarr' | 'sonarr' | 'seerr',
+          candidate,
+          effectiveMediaType
+        )
+      );
+      const settled = await Promise.allSettled(searchPromises);
+
+      let radarrResults: RadarrMovieResult[] = [];
+      let sonarrResults: SonarrSeriesResult[] = [];
+      let overseerrResults: OverseerrSearchResult[] = [];
+
+      settled.forEach((result, index) => {
+        const serviceType = servicesToSearch[index];
+        if (result.status === 'fulfilled' && result.value !== null) {
+          if (serviceType === 'radarr') {
+            radarrResults = result.value;
+          } else if (serviceType === 'sonarr') {
+            sonarrResults = result.value;
+          } else if (serviceType === 'seerr') {
+            overseerrResults = [...overseerrResults, ...result.value];
+          }
+        }
+      });
+
+      const candidateResults = resultNormalizerService.combineAndProcess(
+        radarrResults,
+        sonarrResults,
+        overseerrResults,
+        maxResults,
+        query,
+        sortMode
+      );
+
+      if (candidateResults.length === 0) {
+        // Track this candidate for the prefix fallback: a truncated version
+        // may substring-match the real title even when the full candidate
+        // doesn't (e.g. "inceptin" → "incept" ⊂ "Inception").
+        emptyCandidates.push(candidate);
+        continue;
+      }
+
+      // Qualify the candidate against the ORIGINAL query, not the variant:
+      // results must actually resemble what the user typed.
+      const score = fuzzyMatchScore(query, candidateResults[0].title);
+
+      if (score >= FUZZY_CORRECTION_THRESHOLD) {
+        correctedQuery = candidate;
+        results.length = 0;
+        results.push(...candidateResults);
+        break;
+      }
+      // Not a correction: offer the titles this candidate found as suggestions.
+      recordTitleCandidates(candidateResults);
+    }
+
+    // Prefix fallback: a typo that drops or garbles characters (e.g.
+    // "incepton" ⊂ "inception") may not be one edit away from any searchable
+    // form within the candidate budget. Media services (TMDB-backed Radarr /
+    // Overseerr) do substring matching, so searching a truncated prefix of the
+    // last word usually surfaces the real title. Skipped for pure-digit words
+    // (years are handled by the year-strip candidate) and when the prefix
+    // equals the original query.
+    const runPrefixSearch = async (prefix: string): Promise<NormalizedResult[]> => {
+      logger.debug({ query, candidate: prefix }, 'Fuzzy retry: prefix fallback');
+      const searchPromises = servicesToSearch.map((serviceType) =>
+        this.searchService(serviceType as 'radarr' | 'sonarr' | 'seerr', prefix, effectiveMediaType)
+      );
+      const settled = await Promise.allSettled(searchPromises);
+
+      let radarrResults: RadarrMovieResult[] = [];
+      let sonarrResults: SonarrSeriesResult[] = [];
+      let overseerrResults: OverseerrSearchResult[] = [];
+      settled.forEach((result, index) => {
+        const serviceType = servicesToSearch[index];
+        if (result.status === 'fulfilled' && result.value !== null) {
+          if (serviceType === 'radarr') {
+            radarrResults = result.value;
+          } else if (serviceType === 'sonarr') {
+            sonarrResults = result.value;
+          } else if (serviceType === 'seerr') {
+            overseerrResults = [...overseerrResults, ...result.value];
+          }
+        }
+      });
+
+      return resultNormalizerService.combineAndProcess(
+        radarrResults,
+        sonarrResults,
+        overseerrResults,
+        maxResults,
+        query,
+        sortMode
+      );
+    };
+
+    if (results.length === 0) {
+      const words = query.trim().split(/\s+/);
+      const lastWord = words[words.length - 1];
+      const isDigits = /^\d+$/.test(lastWord);
+      const queryLower = query.trim().toLowerCase();
+
+      // First: try the truncated prefix of each candidate that returned
+      // nothing. A truncation may substring-match the real title even when
+      // the full candidate doesn't (e.g. "inceptin" → "incept" ⊂ "Inception").
+      for (const candidate of emptyCandidates) {
+        const candidateWords = candidate.trim().split(/\s+/);
+        const candidateLastWord = candidateWords[candidateWords.length - 1];
+        const candidatePrefix = candidateLastWord.slice(
+          0,
+          Math.max(4, Math.ceil(candidateLastWord.length * 0.7))
+        );
+        if (candidatePrefix.length < 4 || candidatePrefix === queryLower) continue;
+        const candidatePrefixResults = await runPrefixSearch(candidatePrefix);
+        const top = candidatePrefixResults[0];
+        const score = top ? fuzzyMatchScore(query, top.title) : 0;
+        if (top && score >= FUZZY_CORRECTION_THRESHOLD) {
+          correctedQuery = top.title;
+          results.length = 0;
+          results.push(...candidatePrefixResults);
+          break;
+        }
+        recordTitleCandidates(candidatePrefixResults);
+      }
+
+      if (results.length > 0) {
+        // Candidate prefix found a correction; skip the original-query prefix.
+        return { results, correctedQuery, suggestions: pickSuggestions() };
+      }
+
+      const prefix = isDigits
+        ? ''
+        : lastWord.slice(0, Math.max(4, Math.ceil(lastWord.length * 0.7)));
+      if (prefix.length >= 4 && prefix !== queryLower) {
+        const prefixResults = await runPrefixSearch(prefix);
+        const top = prefixResults[0];
+        const score = top ? fuzzyMatchScore(query, top.title) : 0;
+        if (top && score >= FUZZY_CORRECTION_THRESHOLD) {
+          // The matched title is more useful to the user than the prefix we searched
+          correctedQuery = top.title;
+          results.length = 0;
+          results.push(...prefixResults);
+        } else {
+          recordTitleCandidates(prefixResults);
+          // A long prefix can return nothing while a shorter one matches
+          // (e.g. "inseptin" → "insept" empty, "insep" → "Inseparable"):
+          // try the shortest useful prefix too and offer its titles.
+          const shortPrefix = isDigits
+            ? ''
+            : lastWord.slice(0, Math.min(4, Math.ceil(lastWord.length * 0.7)));
+          if (
+            prefixResults.length === 0 &&
+            shortPrefix.length >= 4 &&
+            shortPrefix !== prefix &&
+            shortPrefix !== queryLower
+          ) {
+            const shortResults = await runPrefixSearch(shortPrefix);
+            const shortTop = shortResults[0];
+            const shortScore = shortTop ? fuzzyMatchScore(query, shortTop.title) : 0;
+            if (shortTop && shortScore >= FUZZY_CORRECTION_THRESHOLD) {
+              correctedQuery = shortTop.title;
+              results.length = 0;
+              results.push(...shortResults);
+            } else {
+              recordTitleCandidates(shortResults);
+            }
+          }
+        }
+      }
+    }
+
+    // Cache the successful variant under the original query so the same typo
+    // doesn't pay the fuzzy cost twice.
+    if (results.length > 0 && correctedQuery) {
+      cacheService.set(mediaType, query, results);
+    }
+
+    return {
+      results,
+      correctedQuery,
+      // Always an array (possibly empty): callers destructure this and must
+      // not need an undefined guard.
+      suggestions: pickSuggestions(),
     };
   }
 

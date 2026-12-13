@@ -60,6 +60,13 @@ const envSchema = z.object({
   BROADCAST_DEFAULT_JITTER_MS: z.string().transform(Number).default('500'),
   BROADCAST_TICKER_INTERVAL_MS: z.string().transform(Number).default('20000'),
 
+  // Pending Request Reminders
+  PENDING_REMINDER_ENABLED: z
+    .string()
+    .transform((val) => val === 'true')
+    .default('true'),
+  PENDING_REMINDER_INTERVAL_HOURS: z.string().transform(Number).default('24'),
+
   // Logging
   LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']).default('info'),
   LOG_PRETTY: z

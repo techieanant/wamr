@@ -388,3 +388,154 @@ export function formatResultForDisplay(result: NormalizedResult, index: number):
 
   return `${index}. ${emoji} ${result.title}${yearStr}${seasonInfo}${overview}`;
 }
+
+// ---------------------------------------------------------------------------
+// Fuzzy query helpers (typo-tolerant search retries)
+// ---------------------------------------------------------------------------
+
+/**
+ * Similarity threshold above which a fuzzy-retried query counts as a real
+ * "did you mean" correction (returned as results).
+ */
+export const FUZZY_CORRECTION_THRESHOLD = 0.35;
+
+/**
+ * Similarity threshold below which a fuzzy-retried query is not even
+ * offered as a suggestion.
+ */
+export const FUZZY_SUGGESTION_THRESHOLD = 0.2;
+
+/**
+ * Maximum number of fuzzy query variants tried before giving up.
+ * Keeps worst-case extra search time bounded on a typo-heavy query.
+ */
+export const MAX_FUZZY_CANDIDATES = 4;
+
+/**
+ * Generate candidate query variants to retry when a search returns nothing.
+ * Ordered best-first: year-hint stripping, then word trimming, then
+ * single-typo corrections. Returns unique candidates only; never includes
+ * the original query. Empty input or no plausible variants → empty array.
+ */
+export function generateFuzzyCandidates(query: string): string[] {
+  const trimmed = query.trim().replace(/\s+/g, ' ');
+  if (trimmed.length < 3) return [];
+
+  const candidates: string[] = [];
+  const seen = new Set<string>();
+  const push = (value: string) => {
+    const v = value.trim().replace(/\s+/g, ' ');
+    if (v.length >= 3 && v.toLowerCase() !== trimmed.toLowerCase() && !seen.has(v.toLowerCase())) {
+      seen.add(v.toLowerCase());
+      candidates.push(v);
+    }
+  };
+
+  // 1. Drop a trailing year hint: "breaking bad 2020" → "breaking bad"
+  const yearStripped = extractYearHint(trimmed).cleanQuery.trim();
+  if (yearStripped) push(yearStripped);
+
+  const words = trimmed.split(' ');
+  const lower = trimmed.toLowerCase();
+  const isSingleLongWord = words.length === 1 && trimmed.length >= 5;
+
+  // 2. Trim words (typical for over-specified queries):
+  //    "the matrix reloaded 2003" → "the matrix reloaded"
+  if (words.length >= 3) {
+    push(words.slice(0, -1).join(' ')); // drop last word
+    push(words.slice(2).join(' ')); // drop leading articles/filler
+  } else if (words.length === 2) {
+    // "matrix reloaded" → "matrix" or "reloaded" — pick the longer word first
+    const sorted = [...words].sort((a, b) => b.length - a.length);
+    push(sorted[0]);
+  } else if (isSingleLongWord) {
+    // 3. Single-typo correction candidates, ranked by edit-type likelihood:
+    // substitutions first (s→c is THE typo in "inseptin"), then insertions
+    // (dropped character: "incepton" → "inception"), then transpositions
+    // (adjacent swap), then deletions. Each tier iterates positions 0..n.
+    // Rationale: the retry loop only tries the first MAX_FUZZY_CANDIDATES, so
+    // grouping by edit type is deliberate — position-0 insertions alone used to
+    // exhaust the budget and never reach the real fix deeper in the word
+    // ("inseptin" → "inceptin" at position 2).
+    const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    const KEYBOARD_PAIRS: [string, string][] = [
+      ['s', 'c'],
+      ['e', 'a'],
+      ['i', 'e'],
+      ['o', 'u'],
+      ['p', 'b'],
+      ['t', 'y'],
+      ['h', 'n'],
+      ['f', 'g'],
+      ['k', 'l'],
+      ['q', 'a'],
+      ['w', 's'],
+      ['x', 'z'],
+    ];
+
+    const editVariants: Array<{ value: string; order: number; similarity: number }> = [];
+    const seenEdits = new Set<string>();
+    const pushEdit = (variant: string, order: number) => {
+      const v = variant.trim().replace(/\s+/g, ' ');
+      if (v.length >= 3 && v.toLowerCase() !== lower && !seenEdits.has(v.toLowerCase())) {
+        seenEdits.add(v.toLowerCase());
+        editVariants.push({ value: v, order, similarity: fuzzyMatchScore(lower, v) });
+      }
+    };
+
+    // Tier 1: substitution at each position — near-key pairs first per position.
+    for (let i = 0; i < trimmed.length; i++) {
+      const ch = trimmed[i].toLowerCase();
+      const nearFirst = KEYBOARD_PAIRS.flatMap(([x, y]) => (ch === x ? [y] : ch === y ? [x] : []));
+      for (const r of nearFirst) {
+        pushEdit(trimmed.slice(0, i) + r + trimmed.slice(i + 1), 0);
+      }
+    }
+    for (let i = 0; i < trimmed.length; i++) {
+      for (const ch of alphabet) {
+        pushEdit(trimmed.slice(0, i) + ch + trimmed.slice(i + 1), 1);
+      }
+    }
+
+    // Tier 2: insertion at each position (dropped character: "incepton").
+    for (let i = 0; i <= trimmed.length; i++) {
+      for (const ch of alphabet) {
+        pushEdit(trimmed.slice(0, i) + ch + trimmed.slice(i), 2);
+      }
+    }
+
+    // Tier 3: adjacent transposition at each position.
+    for (let i = 0; i < trimmed.length - 1; i++) {
+      pushEdit(trimmed.slice(0, i) + trimmed[i + 1] + trimmed[i] + trimmed.slice(i + 2), 3);
+    }
+
+    // Tier 4: deletion at each position.
+    for (let i = 0; i < trimmed.length; i++) {
+      pushEdit(trimmed.slice(0, i) + trimmed.slice(i + 1), 4);
+    }
+
+    // Keep the tier order: substitutions (near-key pairs first) before
+    // insertions before transpositions before deletions. Do NOT re-rank by
+    // similarity to the original query — insertions always score higher there
+    // (they preserve more trigrams), which would recreate the original bug of
+    // exhausting the budget on position-0 insertions.
+    editVariants.sort((a, b) => a.order - b.order);
+    for (const { value } of editVariants) {
+      candidates.push(value);
+    }
+    return candidates;
+  }
+
+  return candidates;
+}
+
+/**
+ * Score how well a candidate query matches a title (0..1), reusing the
+ * trigram similarity used for ranking. Used to qualify fuzzy-retry results.
+ */
+export function fuzzyMatchScore(query: string, title: string): number {
+  const q = query.trim().toLowerCase();
+  const t = title.trim().toLowerCase();
+  if (!q || !t) return 0;
+  return trigramSimilarityScore(q, t);
+}

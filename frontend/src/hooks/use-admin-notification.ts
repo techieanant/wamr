@@ -3,6 +3,7 @@ import {
   getAdminNotificationConfig,
   setAdminNotificationPhone,
   setAdminNotificationEnabled,
+  setAdminReminderInterval,
   sendTestNotification,
   type AdminNotificationConfig,
   type SetPhoneRequest,
@@ -30,6 +31,13 @@ export function useAdminNotification() {
     },
   });
 
+  const setReminderIntervalMutation = useMutation({
+    mutationFn: (hours: number) => setAdminReminderInterval(hours),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-notification', 'config'] });
+    },
+  });
+
   const testNotificationMutation = useMutation({
     mutationFn: sendTestNotification,
   });
@@ -45,6 +53,9 @@ export function useAdminNotification() {
     setEnabled: setEnabledMutation.mutate,
     setEnabledAsync: setEnabledMutation.mutateAsync,
     isSettingEnabled: setEnabledMutation.isPending,
+    setReminderInterval: setReminderIntervalMutation.mutate,
+    setReminderIntervalAsync: setReminderIntervalMutation.mutateAsync,
+    isSettingReminderInterval: setReminderIntervalMutation.isPending,
     sendTestNotification: testNotificationMutation.mutate,
     sendTestNotificationAsync: testNotificationMutation.mutateAsync,
     isSendingTest: testNotificationMutation.isPending,

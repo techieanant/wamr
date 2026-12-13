@@ -450,8 +450,12 @@ export class ConversationService {
         'Media search completed'
       );
 
-      // Handle search completion
-      const response = await this.handleSearchComplete(sessionId, searchResult.results);
+      // Handle search completion (pass fuzzy hints for zero-results UX and
+      // spelling-correction notes)
+      const response = await this.handleSearchComplete(sessionId, searchResult.results, {
+        correctedQuery: searchResult.correctedQuery,
+        suggestions: searchResult.suggestions,
+      });
 
       if (!response) {
         // null means the session was no longer in SEARCHING state — most likely the user
@@ -1082,7 +1086,8 @@ export class ConversationService {
    */
   async handleSearchComplete(
     sessionId: string,
-    results: NormalizedResult[]
+    results: NormalizedResult[],
+    fuzzy?: { correctedQuery?: string; suggestions?: string[] }
   ): Promise<ConversationResponse | null> {
     const session = await conversationSessionRepository.findById(sessionId);
 
@@ -1109,11 +1114,18 @@ export class ConversationService {
         searchResults: [],
       });
 
-      return this.createResponse(
-        session,
-        `❌ No matches found for "${session.searchQuery}".\n\nTry a different title or check spelling.`,
-        'IDLE'
-      );
+      let message = `❌ No matches found for "${session.searchQuery}".\n\nTry a different title or check spelling.`;
+
+      // Offer close matches when fuzzy retry found similar-looking variants
+      const suggestions = fuzzy?.suggestions ?? [];
+      if (suggestions.length > 0) {
+        message +=
+          `\n\n🤔 Did you mean:\n` +
+          suggestions.map((s) => `• "${s}"`).join('\n') +
+          `\n\nReply with one of the suggestions above, or try another title.`;
+      }
+
+      return this.createResponse(session, message, 'IDLE');
     }
 
     // Results found - transition to AWAITING_SELECTION
@@ -1151,7 +1163,17 @@ export class ConversationService {
       })
       .join('\n\n');
 
+    // When fuzzy retry corrected the spelling, tell the user up front so they
+    // know why these results appeared for a query that "didn't exist".
+    const correctedQuery = fuzzy?.correctedQuery;
+    const correctionNote =
+      correctedQuery &&
+      correctedQuery.trim().toLowerCase() !== (session.searchQuery ?? '').trim().toLowerCase()
+        ? `🔤 Showing results for the corrected spelling: "${correctedQuery}"\n\n`
+        : '';
+
     const message =
+      correctionNote +
       `Found ${results.length} result${results.length > 1 ? 's' : ''}:\n\n` +
       resultsList +
       `\n\nReply with a number (1-${results.length}) to select, or CANCEL to start over.`;

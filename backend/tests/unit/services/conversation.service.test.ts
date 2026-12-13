@@ -764,6 +764,98 @@ describe('ConversationService', () => {
 
       expect(result).toBeNull();
     });
+
+    it('should offer did-you-mean suggestions when fuzzy retry finds similar variants', async () => {
+      const sessionId = 'session123';
+      const session = {
+        id: sessionId,
+        state: 'SEARCHING',
+        searchQuery: 'inseptin',
+      };
+
+      (conversationSessionRepository.findById as any).mockResolvedValue(session);
+      (conversationSessionRepository.update as any).mockResolvedValue(undefined);
+      (stateMachine.processAction as any).mockReturnValue({ valid: true });
+
+      const result = await service.handleSearchComplete(sessionId, [], {
+        suggestions: ['inceptin', 'inseptons'],
+      });
+
+      expect(result?.state).toBe('IDLE');
+      expect(result?.message).toContain('No matches found');
+      expect(result?.message).toContain('Did you mean');
+      expect(result?.message).toContain('"inceptin"');
+      expect(result?.message).toContain('"inseptons"');
+    });
+
+    it('should note the corrected spelling when fuzzy retry fixed a typo', async () => {
+      const sessionId = 'session123';
+      const session = {
+        id: sessionId,
+        state: 'SEARCHING',
+        searchQuery: 'inseptin',
+      };
+      const results = [
+        {
+          title: 'Inception',
+          year: 2010,
+          mediaType: 'movie' as const,
+          overview: 'A mind-bending thriller about dreams',
+          posterPath: '/poster.jpg',
+          tmdbId: 123,
+          tvdbId: null,
+          imdbId: 'tt1375666',
+          seasonCount: undefined,
+        },
+      ];
+
+      (conversationSessionRepository.findById as any).mockResolvedValue(session);
+      (conversationSessionRepository.update as any).mockResolvedValue(undefined);
+      (stateMachine.processAction as any).mockReturnValue({ valid: true });
+
+      const result = await service.handleSearchComplete(sessionId, results, {
+        correctedQuery: 'inception',
+      });
+
+      expect(result?.state).toBe('AWAITING_SELECTION');
+      expect(result?.message).toContain('Showing results for the corrected spelling');
+      expect(result?.message).toContain('"inception"');
+      expect(result?.message).toContain('Found 1 result');
+    });
+
+    it('should not add a correction note when the corrected spelling equals the query', async () => {
+      const sessionId = 'session123';
+      const session = {
+        id: sessionId,
+        state: 'SEARCHING',
+        searchQuery: 'Inception',
+      };
+      const results = [
+        {
+          title: 'Inception',
+          year: 2010,
+          mediaType: 'movie' as const,
+          overview: 'A mind-bending thriller about dreams',
+          posterPath: '/poster.jpg',
+          tmdbId: 123,
+          tvdbId: null,
+          imdbId: 'tt1375666',
+          seasonCount: undefined,
+        },
+      ];
+
+      (conversationSessionRepository.findById as any).mockResolvedValue(session);
+      (conversationSessionRepository.update as any).mockResolvedValue(undefined);
+      (stateMachine.processAction as any).mockReturnValue({ valid: true });
+
+      const result = await service.handleSearchComplete(sessionId, results, {
+        correctedQuery: 'inception',
+      });
+
+      expect(result?.state).toBe('AWAITING_SELECTION');
+      expect(result?.message).not.toContain('corrected spelling');
+      expect(result?.message).toContain('Found 1 result');
+    });
   });
 
   describe('handleSubmissionComplete', () => {

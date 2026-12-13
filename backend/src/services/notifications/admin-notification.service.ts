@@ -5,6 +5,7 @@
  */
 
 import { logger } from '../../config/logger.js';
+import { env } from '../../config/environment.js';
 import { settingRepository } from '../../repositories/setting.repository.js';
 import { requestHistoryRepository } from '../../repositories/request-history.repository.js';
 import { whatsappConnectionRepository } from '../../repositories/whatsapp-connection.repository.js';
@@ -17,6 +18,20 @@ import type { RequestHistory } from '../../db/schema.js';
 // Setting keys for admin notification configuration
 export const ADMIN_NOTIFICATION_PHONE_KEY = 'admin-notification-phone';
 export const ADMIN_NOTIFICATION_ENABLED_KEY = 'admin-notification-enabled';
+export const ADMIN_LAST_REMINDER_AT_KEY = 'admin-notification-last-reminder-at';
+export const ADMIN_REMINDER_INTERVAL_KEY = 'admin-notification-reminder-interval-hours';
+
+// Default pending-reminder interval (hours) used when no override is configured
+const DEFAULT_REMINDER_INTERVAL_HOURS = 24;
+
+// Coerce a reminder-interval value to a positive finite number of hours,
+// or null when the value is absent/invalid. Accepts numbers and numeric strings.
+function coerceIntervalHours(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
 
 // Reply patterns for admin actions
 const APPROVE_PATTERN = /^(?:approve|yes|a|1)\s*$/i;
@@ -30,6 +45,7 @@ interface AdminNotificationConfig {
   phoneNumber: string | null;
   countryCode: string | null;
   enabled: boolean;
+  reminderIntervalHours: number;
 }
 
 interface AdminNotificationPhone {
@@ -40,6 +56,8 @@ interface AdminNotificationPhone {
 }
 
 class AdminNotificationService {
+  private pendingReminderTimer: NodeJS.Timeout | null = null;
+
   /**
    * Get admin notification configuration
    */
@@ -75,7 +93,49 @@ class AdminNotificationService {
       phoneNumber,
       countryCode,
       enabled: enabledSetting?.value === true,
+      reminderIntervalHours: await this.getReminderIntervalHours(),
     };
+  }
+
+  /**
+   * Effective pending-reminder interval in hours.
+   * Resolution order: DB override (`admin-notification-reminder-interval-hours`)
+   * → env `PENDING_REMINDER_INTERVAL_HOURS` → default 24. Invalid/absent values
+   * fall through to the next source; the final fallback is always positive.
+   */
+  async getReminderIntervalHours(): Promise<number> {
+    const dbSetting = await settingRepository.findByKey(ADMIN_REMINDER_INTERVAL_KEY);
+    const fromDb = coerceIntervalHours(dbSetting?.value);
+    if (fromDb !== null) return fromDb;
+
+    const fromEnv = coerceIntervalHours(env.PENDING_REMINDER_INTERVAL_HOURS);
+    if (fromEnv !== null) return fromEnv;
+
+    return DEFAULT_REMINDER_INTERVAL_HOURS;
+  }
+
+  /**
+   * Persist a new reminder interval (hours) and re-arm the ticker so the change
+   * takes effect without a restart. Returns the interval that was stored.
+   */
+  async setReminderIntervalHours(hours: number): Promise<number> {
+    const coerced = coerceIntervalHours(hours);
+    if (coerced === null) {
+      throw new Error('Reminder interval must be a positive number of hours');
+    }
+
+    await settingRepository.upsert({
+      key: ADMIN_REMINDER_INTERVAL_KEY,
+      value: coerced,
+    });
+    logger.info({ reminderIntervalHours: coerced }, 'Pending reminder interval updated');
+
+    // Re-arm the ticker so the new cadence applies immediately.
+    this.startPendingReminderTicker().catch((e) =>
+      logger.error({ error: e }, 'Pending reminder ticker re-arm failed')
+    );
+
+    return coerced;
   }
 
   /**
@@ -745,6 +805,126 @@ class AdminNotificationService {
     }
 
     return '❌ Unknown action';
+  }
+
+  /**
+   * Send a reminder digest about PENDING requests awaiting approval.
+   *
+   * Throttled by PENDING_REMINDER_INTERVAL_HOURS: only sends when the last
+   * reminder is older than the interval (or never sent), so restarts and
+   * frequent ticks don't spam the admin. Silent no-ops when notifications are
+   * not configured, WhatsApp is not ready, or nothing is pending.
+   *
+   * Returns true when a reminder was actually sent.
+   */
+  async sendPendingReminder(): Promise<boolean> {
+    if (!(env.PENDING_REMINDER_ENABLED ?? true)) {
+      return false;
+    }
+
+    if (!(await this.isConfigured())) {
+      logger.debug('Admin notifications not configured; skipping pending reminder');
+      return false;
+    }
+
+    const adminPhone = await this.getAdminPhoneNumber();
+    if (!adminPhone) {
+      logger.debug('No admin phone number; skipping pending reminder');
+      return false;
+    }
+
+    if (!(await whatsappClientService.isReady())) {
+      logger.debug('WhatsApp not ready; skipping pending reminder');
+      return false;
+    }
+
+    const pending = await requestHistoryRepository.findByStatus('PENDING');
+    if (pending.length === 0) {
+      return false;
+    }
+
+    // Throttle: skip when the last reminder is more recent than the interval
+    const intervalHours = await this.getReminderIntervalHours();
+    const intervalMs = intervalHours * 60 * 60 * 1000;
+    const lastReminder = await settingRepository.findByKey(ADMIN_LAST_REMINDER_AT_KEY);
+    if (lastReminder?.value) {
+      const lastAt = new Date(lastReminder.value as string).getTime();
+      if (!Number.isNaN(lastAt) && Date.now() - lastAt < intervalMs) {
+        logger.debug({ lastReminderAt: lastReminder.value }, 'Pending reminder throttled');
+        return false;
+      }
+    }
+
+    const line = (r: RequestHistory): string => {
+      const emoji = r.mediaType === 'movie' ? '🎬' : '📺';
+      const yearStr = r.year ? ` (${r.year})` : '';
+      const requester = r.contactName || `****${r.phoneNumberHash?.slice(-4) || 'Unknown'}`;
+      return `#${r.id} ${emoji} *${r.title}${yearStr}* — ${requester}`;
+    };
+
+    const message =
+      `⏰ *Pending Request Reminder*\n\n` +
+      `${pending.length} request${pending.length > 1 ? 's' : ''} waiting for approval:\n\n` +
+      pending.map(line).join('\n') +
+      `\n\nReply *approve <ID>* to approve, *decline <ID>* to decline, or *PENDING* for the full list.`;
+
+    try {
+      await whatsappClientService.sendMessage(adminPhone, message);
+    } catch (e) {
+      logger.error({ error: e }, 'Failed to send pending reminder');
+      return false;
+    }
+
+    await settingRepository.upsert({
+      key: ADMIN_LAST_REMINDER_AT_KEY,
+      value: new Date().toISOString(),
+    });
+
+    logger.info({ pendingCount: pending.length }, 'Pending request reminder sent');
+    return true;
+  }
+
+  /**
+   * Start the pending-reminder ticker.
+   *
+   * Fires immediately on boot (the throttle guard prevents duplicate sends),
+   * then repeats every PENDING_REMINDER_INTERVAL_HOURS. Silent no-op when
+   * disabled or not configured — the guard lives in sendPendingReminder().
+   */
+  async startPendingReminderTicker(): Promise<void> {
+    if (!(env.PENDING_REMINDER_ENABLED ?? true)) {
+      logger.info('Pending request reminders disabled via env');
+      return;
+    }
+
+    const intervalHours = await this.getReminderIntervalHours();
+    const intervalMs = Math.max(1, intervalHours) * 60 * 60 * 1000;
+
+    // Re-arming (e.g. after an interval change) must not leave the old timer running.
+    this.stopPendingReminderTicker();
+
+    // Run once on boot to catch up; throttle guard inside prevents spam.
+    this.sendPendingReminder().catch((e) =>
+      logger.error({ error: e }, 'Pending reminder initial run failed')
+    );
+
+    this.pendingReminderTimer = setInterval(() => {
+      this.sendPendingReminder().catch((e) =>
+        logger.error({ error: e }, 'Pending reminder ticker failed')
+      );
+    }, intervalMs);
+
+    logger.info({ intervalHours }, 'Pending request reminder ticker started');
+  }
+
+  /**
+   * Stop the pending-reminder ticker.
+   */
+  stopPendingReminderTicker(): void {
+    if (this.pendingReminderTimer) {
+      clearInterval(this.pendingReminderTimer);
+      this.pendingReminderTimer = null;
+    }
   }
 
   /**

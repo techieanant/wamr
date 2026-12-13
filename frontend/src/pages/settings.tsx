@@ -79,6 +79,8 @@ export default function SettingsPage() {
     isSettingPhone,
     setEnabledAsync,
     isSettingEnabled,
+    setReminderIntervalAsync,
+    isSettingReminderInterval,
     sendTestNotificationAsync,
     isSendingTest,
   } = useAdminNotification();
@@ -823,6 +825,47 @@ export default function SettingsPage() {
                     </Button>
                   )}
                 </div>
+              </div>
+
+              {/* Reminder Digest Interval */}
+              <div className="space-y-2 border-t pt-4">
+                <Label>Reminder Digest Interval</Label>
+                <p className="text-sm text-muted-foreground">
+                  How often to send a reminder while requests are still pending. Takes effect
+                  immediately.
+                </p>
+                <Select
+                  value={String(adminNotifConfig?.reminderIntervalHours ?? 24)}
+                  disabled={isSettingReminderInterval}
+                  onValueChange={async (value) => {
+                    const hours = Number(value);
+                    if (!Number.isFinite(hours) || hours <= 0) return;
+                    try {
+                      await setReminderIntervalAsync(hours);
+                      toast({
+                        title: 'Reminder interval updated',
+                        description: `Pending reminders will now be sent every ${hours} hour${hours === 1 ? '' : 's'}.`,
+                      });
+                    } catch {
+                      toast({
+                        title: 'Error',
+                        description: 'Failed to update reminder interval.',
+                        variant: 'destructive',
+                      });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-[200px]">
+                    <SelectValue placeholder="Select interval" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {[1, 6, 12, 24, 48, 72].map((h) => (
+                      <SelectItem key={h} value={String(h)}>
+                        {h === 1 ? 'Every hour' : `Every ${h} hours`}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Test Notification */}

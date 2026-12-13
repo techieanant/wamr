@@ -6,6 +6,7 @@ export interface AdminNotificationConfig {
   enabled: boolean;
   isConfigured: boolean;
   whatsappConnected: boolean;
+  reminderIntervalHours: number;
 }
 
 export interface SetPhoneRequest {
@@ -36,6 +37,13 @@ export async function setAdminNotificationPhone(data: SetPhoneRequest): Promise<
  */
 export async function setAdminNotificationEnabled(enabled: boolean): Promise<void> {
   await apiClient.put('/api/admin-notifications/enabled', { enabled });
+}
+
+/**
+ * Set the pending-reminder digest interval (hours)
+ */
+export async function setAdminReminderInterval(hours: number): Promise<void> {
+  await apiClient.put('/api/admin-notifications/reminder-interval', { hours });
 }
 
 /**

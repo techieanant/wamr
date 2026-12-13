@@ -98,6 +98,7 @@ import {
   adminNotificationService,
   ADMIN_NOTIFICATION_PHONE_KEY,
   ADMIN_NOTIFICATION_ENABLED_KEY,
+  ADMIN_REMINDER_INTERVAL_KEY,
 } from '../../../src/services/notifications/admin-notification.service.js';
 import { settingRepository } from '../../../src/repositories/setting.repository.js';
 import { requestHistoryRepository } from '../../../src/repositories/request-history.repository.js';
@@ -152,6 +153,7 @@ describe('AdminNotificationService', () => {
         phoneNumber: '1234567890',
         countryCode: '+1',
         enabled: true,
+        reminderIntervalHours: 24,
       });
     });
 
@@ -164,7 +166,66 @@ describe('AdminNotificationService', () => {
         phoneNumber: null,
         countryCode: null,
         enabled: false,
+        reminderIntervalHours: 24,
       });
+    });
+  });
+
+  describe('getReminderIntervalHours', () => {
+    it('should prefer a valid DB override over the env default', async () => {
+      (settingRepository.findByKey as any).mockImplementation((key: string) =>
+        key === ADMIN_REMINDER_INTERVAL_KEY
+          ? Promise.resolve({ key, value: 6 })
+          : Promise.resolve(null)
+      );
+
+      await expect(adminNotificationService.getReminderIntervalHours()).resolves.toBe(6);
+    });
+
+    it('should fall back to env when the DB value is invalid', async () => {
+      (settingRepository.findByKey as any).mockImplementation((key: string) =>
+        key === ADMIN_REMINDER_INTERVAL_KEY
+          ? Promise.resolve({ key, value: 'not-a-number' })
+          : Promise.resolve(null)
+      );
+
+      await expect(adminNotificationService.getReminderIntervalHours()).resolves.toBe(24);
+    });
+
+    it('should accept a numeric string DB override', async () => {
+      (settingRepository.findByKey as any).mockImplementation((key: string) =>
+        key === ADMIN_REMINDER_INTERVAL_KEY
+          ? Promise.resolve({ key, value: '12' })
+          : Promise.resolve(null)
+      );
+
+      await expect(adminNotificationService.getReminderIntervalHours()).resolves.toBe(12);
+    });
+  });
+
+  describe('setReminderIntervalHours', () => {
+    it('should persist a positive interval and re-arm the ticker', async () => {
+      const upsert = settingRepository.upsert as any;
+      upsert.mockResolvedValue({ key: ADMIN_REMINDER_INTERVAL_KEY, value: 12 });
+      (settingRepository.findByKey as any).mockResolvedValue(null);
+      const startSpy = vi
+        .spyOn(adminNotificationService, 'startPendingReminderTicker')
+        .mockResolvedValue(undefined);
+
+      await expect(adminNotificationService.setReminderIntervalHours(12)).resolves.toBe(12);
+      expect(upsert).toHaveBeenCalledWith({
+        key: ADMIN_REMINDER_INTERVAL_KEY,
+        value: 12,
+      });
+      expect(startSpy).toHaveBeenCalled();
+    });
+
+    it('should reject a non-positive interval without persisting', async () => {
+      const upsert = settingRepository.upsert as any;
+      upsert.mockClear();
+
+      await expect(adminNotificationService.setReminderIntervalHours(0)).rejects.toThrow();
+      expect(upsert).not.toHaveBeenCalled();
     });
   });
 
@@ -689,6 +750,169 @@ describe('AdminNotificationService', () => {
         expect(result.response).toContain('cannot be approved (status: APPROVED)');
         expect(requestHistoryRepository.update).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('sendPendingReminder', () => {
+    const configuredAdmin = async () => {
+      (whatsappConnectionRepository.getActive as any).mockResolvedValue(mockConnection);
+      (settingRepository.findByKey as any).mockImplementation(async (key: string) => {
+        if (key === ADMIN_NOTIFICATION_PHONE_KEY) {
+          return {
+            key,
+            value: JSON.stringify({ encrypted: 'encrypted-admin-phone' }),
+          };
+        }
+        if (key === ADMIN_NOTIFICATION_ENABLED_KEY) {
+          return { key, value: true };
+        }
+        return null; // no last-reminder record → never sent
+      });
+      (encryptionService.decrypt as any).mockReturnValue('+1:1234567890');
+      (whatsappClientService.isReady as any).mockReturnValue(true);
+      (whatsappClientService.sendMessage as any).mockResolvedValue(true);
+    };
+
+    it('sends a digest of pending requests and records the send time', async () => {
+      await configuredAdmin();
+      const pendingRequest = (id: number, title: string, mediaType: 'movie' | 'series' = 'movie') => ({
+        id,
+        phoneNumberHash: 'user-hash',
+        phoneNumberEncrypted: 'encrypted-phone',
+        contactName: null,
+        mediaType,
+        title,
+        year: 2023,
+        tmdbId: 12345,
+        tvdbId: null,
+        status: 'PENDING' as const,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      (requestHistoryRepository.findByStatus as any).mockResolvedValue([
+        pendingRequest(5, 'Movie A'),
+        pendingRequest(9, 'Show B', 'series'),
+      ]);
+
+      const sent = await adminNotificationService.sendPendingReminder();
+
+      expect(sent).toBe(true);
+      expect(whatsappClientService.sendMessage).toHaveBeenCalledWith(
+        '+11234567890',
+        expect.stringContaining('Pending Request Reminder')
+      );
+      expect(whatsappClientService.sendMessage).toHaveBeenCalledWith(
+        '+11234567890',
+        expect.stringContaining('#5')
+      );
+      expect(whatsappClientService.sendMessage).toHaveBeenCalledWith(
+        '+11234567890',
+        expect.stringContaining('#9')
+      );
+      expect(settingRepository.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'admin-notification-last-reminder-at' })
+      );
+    });
+
+    it('does not send when nothing is pending', async () => {
+      await configuredAdmin();
+      (requestHistoryRepository.findByStatus as any).mockResolvedValue([]);
+
+      const sent = await adminNotificationService.sendPendingReminder();
+
+      expect(sent).toBe(false);
+      expect(whatsappClientService.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('throttles when a reminder was sent within the interval', async () => {
+      await configuredAdmin();
+      (settingRepository.findByKey as any).mockImplementation(async (key: string) => {
+        if (key === ADMIN_NOTIFICATION_PHONE_KEY) {
+          return {
+            key,
+            value: JSON.stringify({ encrypted: 'encrypted-admin-phone' }),
+          };
+        }
+        if (key === ADMIN_NOTIFICATION_ENABLED_KEY) {
+          return { key, value: true };
+        }
+        if (key === 'admin-notification-last-reminder-at') {
+          return { key, value: new Date().toISOString() }; // sent just now
+        }
+        return null;
+      });
+      (requestHistoryRepository.findByStatus as any).mockResolvedValue([
+        {
+          id: 5,
+          phoneNumberHash: 'user-hash',
+          phoneNumberEncrypted: 'encrypted-phone',
+          contactName: null,
+          mediaType: 'movie' as const,
+          title: 'Movie A',
+          year: 2023,
+          tmdbId: 12345,
+          tvdbId: null,
+          status: 'PENDING' as const,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const sent = await adminNotificationService.sendPendingReminder();
+
+      expect(sent).toBe(false);
+      expect(whatsappClientService.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('does not send when notifications are not configured', async () => {
+      (whatsappConnectionRepository.getActive as any).mockResolvedValue(null);
+      (requestHistoryRepository.findByStatus as any).mockResolvedValue([
+        {
+          id: 5,
+          phoneNumberHash: 'user-hash',
+          phoneNumberEncrypted: 'encrypted-phone',
+          contactName: null,
+          mediaType: 'movie' as const,
+          title: 'Movie A',
+          year: 2023,
+          tmdbId: 12345,
+          tvdbId: null,
+          status: 'PENDING' as const,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const sent = await adminNotificationService.sendPendingReminder();
+
+      expect(sent).toBe(false);
+      expect(whatsappClientService.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('does not send when WhatsApp is not ready', async () => {
+      await configuredAdmin();
+      (whatsappClientService.isReady as any).mockReturnValue(false);
+      (requestHistoryRepository.findByStatus as any).mockResolvedValue([
+        {
+          id: 5,
+          phoneNumberHash: 'user-hash',
+          phoneNumberEncrypted: 'encrypted-phone',
+          contactName: null,
+          mediaType: 'movie' as const,
+          title: 'Movie A',
+          year: 2023,
+          tmdbId: 12345,
+          tvdbId: null,
+          status: 'PENDING' as const,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+      ]);
+
+      const sent = await adminNotificationService.sendPendingReminder();
+
+      expect(sent).toBe(false);
+      expect(whatsappClientService.sendMessage).not.toHaveBeenCalled();
     });
   });
 });

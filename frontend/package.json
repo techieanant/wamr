@@ -1,6 +1,6 @@
 {
   "name": "wamr-frontend",
-  "version": "1.6.10",
+  "version": "1.7.0",
   "description": "WhatsApp Media Request Manager - Admin Dashboard",
   "type": "module",
   "scripts": {
