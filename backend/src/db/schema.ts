@@ -34,6 +34,15 @@ export const whatsappConnections = sqliteTable(
     // Process messages from self and/or groups (default: only 1:1 from others)
     processFromSelf: integer('process_from_self', { mode: 'boolean' }).notNull().default(false),
     processGroups: integer('process_groups', { mode: 'boolean' }).notNull().default(false),
+    // Chat scope: groups are opt-in (empty allowlist = no groups),
+    // private chats are on by default and only restricted when an allowlist is set.
+    processPrivateChats: integer('process_private_chats', { mode: 'boolean' })
+      .notNull()
+      .default(true),
+    allowedGroupJids: text('allowed_group_jids', { mode: 'json' }).$type<string[]>().default([]),
+    allowedPrivateJids: text('allowed_private_jids', { mode: 'json' })
+      .$type<string[]>()
+      .default([]),
     // Mark phone as online when connected (default: false keeps phone notifications working)
     markOnlineOnConnect: integer('mark_online_on_connect', { mode: 'boolean' })
       .notNull()

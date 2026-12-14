@@ -6,36 +6,33 @@ import { z } from 'zod';
 const serviceTypeSchema = z.enum(['radarr', 'sonarr', 'seerr']);
 
 /**
- * URL validation (allows HTTP for localhost/internal IPs, requires HTTPS otherwise)
+ * Docker service names and other single-label hosts resolve on an internal
+ * network, so HTTP is allowed for them too. Public multi-label hosts still
+ * require HTTPS.
  */
-const urlSchema = z
-  .string()
-  .url('Invalid URL format')
-  .refine(
-    (url) => {
-      const parsed = new URL(url);
-      // Allow HTTP for localhost and private IP ranges
-      if (parsed.protocol === 'http:') {
-        const hostname = parsed.hostname;
-        return (
-          hostname === 'localhost' ||
-          hostname === '127.0.0.1' ||
-          hostname.startsWith('192.168.') ||
-          hostname.startsWith('10.') ||
-          hostname.startsWith('172.16.') ||
-          hostname.startsWith('172.17.') ||
-          hostname.startsWith('172.18.') ||
-          hostname.startsWith('172.19.') ||
-          hostname.startsWith('172.2') ||
-          hostname.startsWith('172.3')
-        );
-      }
-      return true;
-    },
-    {
-      message: 'HTTPS is required for external URLs',
-    }
-  );
+export function isAllowedServiceBaseUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:') return true;
+
+  const hostname = parsed.hostname.toLowerCase();
+  if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return true;
+  if (!hostname.includes('.')) return true;
+  if (hostname.startsWith('192.168.') || hostname.startsWith('10.')) return true;
+  // RFC 1918 172.16.0.0–172.31.255.255 (the old 172.2/172.3 prefix check
+  // also allowed public 172.200.x and 172.30x.x addresses).
+  const private172 = /^172\.(\d{1,3})\./.exec(hostname);
+  if (private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31) return true;
+  return false;
+}
+
+const urlSchema = z.string().url('Invalid URL format').refine(isAllowedServiceBaseUrl, {
+  message: 'HTTPS is required for external URLs',
+});
 
 /**
  * Create service configuration validator

@@ -15,6 +15,13 @@ import { hashingService } from '../encryption/hashing.service.js';
 import { contactRepository } from '../../repositories/contact.repository.js';
 import { whatsappConnectionRepository } from '../../repositories/whatsapp-connection.repository.js';
 import type { WhatsAppConnectionStatus } from '../../models/whatsapp-connection.model.js';
+import { isChatInScope } from './chat-scope.js';
+
+export interface ParticipatingGroup {
+  jid: string;
+  name: string;
+  size: number | null;
+}
 
 /**
  * Baileys message type (simplified for our use case)
@@ -462,6 +469,20 @@ export class WhatsAppClientService {
           if (fromMe && !processFromSelf) continue;
           if (isGroup && !processGroups) continue;
 
+          // Per-chat scope: drop before the callback so no contact/session is
+          // created for chats the admin did not allow.
+          if (
+            conn &&
+            !isChatInScope(remoteJid, message.key.remoteJidAlt, isGroup, {
+              processPrivateChats: conn.processPrivateChats,
+              allowedGroupJids: conn.allowedGroupJids,
+              allowedPrivateJids: conn.allowedPrivateJids,
+            })
+          ) {
+            logger.debug({ from: remoteJid, isGroup }, 'Message outside configured chat scope');
+            continue;
+          }
+
           logger.debug({ from: remoteJid }, 'Message received');
 
           if (this.messageCallback) {
@@ -707,6 +728,30 @@ export class WhatsAppClientService {
     // Extract phone number from JID
     const decoded = jidDecode(this.sock.user.id);
     return decoded?.user || null;
+  }
+
+  /** JIDs that identify the linked account, for group @mention/reply targeting. */
+  getBotJids(): string[] {
+    const jids = [this.sock?.user?.id].filter((jid): jid is string => !!jid);
+    const phoneNumber = this.getPhoneNumber();
+    if (phoneNumber) jids.push(`${phoneNumber}@s.whatsapp.net`);
+    return jids;
+  }
+
+  /**
+   * List groups the linked account participates in, for the UI chat picker.
+   * Throws when the client is not connected.
+   */
+  async getParticipatingGroups(): Promise<ParticipatingGroup[]> {
+    if (!this.sock || !this.isReady()) {
+      throw new Error('WhatsApp is not connected');
+    }
+    const groups = await this.sock.groupFetchAllParticipating();
+    return Object.values(groups).map((group) => ({
+      jid: group.id,
+      name: group.subject || group.id,
+      size: group.size ?? group.participants?.length ?? null,
+    }));
   }
 
   /**

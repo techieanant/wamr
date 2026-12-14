@@ -10,7 +10,8 @@ import { jidDecode } from '@whiskeysockets/baileys';
 import { logger } from '../../config/logger';
 import { hashingService } from '../encryption/hashing.service';
 import { conversationService } from '../conversation/conversation.service';
-import { whatsappClientService } from './whatsapp-client.service';
+import { whatsappClientService } from './whatsapp-client.service.js';
+import { isMessageTargeted } from './chat-scope.js';
 import { whatsappConnectionRepository } from '../../repositories/whatsapp-connection.repository';
 import { conversationSessionRepository } from '../../repositories/conversation-session.repository';
 import { adminNotificationService } from '../notifications/admin-notification.service';
@@ -58,7 +59,7 @@ class MessageHandlerService {
   private async shouldProcessMessage(
     message: string,
     phoneNumberHash: string
-  ): Promise<{ shouldProcess: boolean; cleanedMessage: string }> {
+  ): Promise<{ shouldProcess: boolean; cleanedMessage: string; interactive?: boolean }> {
     try {
       // Check if user has an active session in interactive state
       // If so, bypass filter to allow selection responses
@@ -76,7 +77,7 @@ class MessageHandlerService {
           state: session.state,
           phoneHash: phoneNumberHash.slice(-4),
         });
-        return { shouldProcess: true, cleanedMessage: message };
+        return { shouldProcess: true, cleanedMessage: message, interactive: true };
       }
 
       // Get current connection and filter config
@@ -142,12 +143,15 @@ class MessageHandlerService {
         return { shouldProcess: true, cleanedMessage: cleaned };
       }
 
-      // Unknown filter type, process message
-      return { shouldProcess: true, cleanedMessage: message };
+      // Unknown filter type: fail closed. An unrecognized filter must never
+      // silently turn into "process everything".
+      logger.warn({ filterType }, 'Unknown message filter type; ignoring message');
+      return { shouldProcess: false, cleanedMessage: message };
     } catch (error) {
       logger.error({ err: error }, 'Error checking message filter');
-      // On error, allow message through
-      return { shouldProcess: true, cleanedMessage: message };
+      // Fail closed: a broken filter configuration must not open the bot up
+      // to every chat.
+      return { shouldProcess: false, cleanedMessage: message };
     }
   }
 
@@ -189,7 +193,7 @@ class MessageHandlerService {
       );
 
       // For groups, reply to the group JID; sender identity comes from participant
-      const isGroup = message.key.remoteJid?.endsWith('@g.us');
+      const isGroup = (message.key.remoteJid ?? '').endsWith('@g.us');
       const senderJid = isGroup ? message.key.participant : null;
 
       // If this is a group message but we don't have a participant, we cannot safely
@@ -311,13 +315,39 @@ class MessageHandlerService {
       const phoneNumberHash = hashingService.hashPhoneNumber(sessionPhoneNumber);
 
       // Check if message should be processed based on filter configuration
-      const { shouldProcess, cleanedMessage } = await this.shouldProcessMessage(
+      const { shouldProcess, cleanedMessage, interactive } = await this.shouldProcessMessage(
         messageBody,
         phoneNumberHash
       );
 
       if (!shouldProcess) {
         // Silently ignore filtered messages
+        return;
+      }
+
+      // In groups, only answer when the bot was addressed (filter match,
+      // @mention, or reply to one of its messages). Checked after the filter
+      // so a matching filter/keyword counts as addressing the bot.
+      const contextInfo =
+        message.message?.extendedTextMessage?.contextInfo ??
+        message.message?.imageMessage?.contextInfo ??
+        message.message?.videoMessage?.contextInfo ??
+        message.message?.documentMessage?.contextInfo;
+      const filterMatched = cleanedMessage !== messageBody || interactive === true;
+      if (
+        !isMessageTargeted({
+          isGroup,
+          filterMatched,
+          mentionedJids: contextInfo?.mentionedJid ?? [],
+          quotedStanzaId: contextInfo?.stanzaId ?? null,
+          botJids: whatsappClientService.getBotJids(),
+          isBotSentMessage: (id: string) => whatsappClientService.isSentByBot(id),
+        })
+      ) {
+        logger.debug(
+          { from: message.key.remoteJid },
+          'Group message not addressed to bot; ignoring'
+        );
         return;
       }
 
@@ -333,7 +363,8 @@ class MessageHandlerService {
         cleanedMessage,
         fullJid, // Full JID for sending responses
         contactName,
-        contactPhoneNumber // Actual phone number for storage (undefined for self-messages)
+        contactPhoneNumber, // Actual phone number for storage (undefined for self-messages)
+        isGroup // Suppress unsolicited help text in group chats
       );
 
       // Send response back to user using full JID

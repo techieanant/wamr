@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { createLogger } from '@/lib/logger';
 
 const logger = createLogger('whatsapp');
@@ -10,6 +10,7 @@ import type {
   WhatsAppActionResponse,
   MessageFilterConfig,
   WhatsAppStatusEvent,
+  ParticipatingGroup,
 } from '../types/whatsapp.types';
 
 /**
@@ -22,6 +23,11 @@ async function getWhatsAppStatus(): Promise<WhatsAppConnection> {
 /**
  * Connect to WhatsApp (initiate connection)
  */
+/** List groups the linked account can see, for the chat allowlist picker. */
+async function getParticipatingGroups(): Promise<{ groups: ParticipatingGroup[] }> {
+  return await apiClient.get<{ groups: ParticipatingGroup[] }>('/api/whatsapp/groups');
+}
+
 async function connectWhatsApp(): Promise<WhatsAppActionResponse> {
   return await apiClient.post<WhatsAppActionResponse>('/api/whatsapp/connect');
 }
@@ -75,13 +81,27 @@ export function useWhatsApp() {
     refetchOnMount: true,
   });
 
+  // Groups available for the chat allowlist picker (only useful when connected)
+  const groupsQuery = useQuery({
+    queryKey: ['whatsapp', 'groups'],
+    queryFn: getParticipatingGroups,
+    enabled: statusQuery.data?.isConnected ?? false,
+    retry: false,
+    staleTime: 30_000,
+  });
+
   // Mutation to connect
   const connectMutation = useMutation({
     mutationFn: connectWhatsApp,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['whatsapp', 'status'] });
+      queryClient.invalidateQueries({ queryKey: ['whatsapp', 'groups'] });
     },
   });
+
+  const invalidateGroups = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: ['whatsapp', 'groups'] });
+  }, [queryClient]);
 
   // Mutation to disconnect
   const disconnectMutation = useMutation({
@@ -89,6 +109,7 @@ export function useWhatsApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['whatsapp', 'status'] });
       queryClient.refetchQueries({ queryKey: ['whatsapp', 'status'] });
+      invalidateGroups();
     },
   });
 
@@ -97,6 +118,7 @@ export function useWhatsApp() {
     mutationFn: restartWhatsApp,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['whatsapp', 'status'] });
+      invalidateGroups();
     },
   });
 
@@ -106,6 +128,7 @@ export function useWhatsApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['whatsapp', 'status'] });
       queryClient.refetchQueries({ queryKey: ['whatsapp', 'status'] });
+      invalidateGroups();
     },
   });
 
@@ -154,6 +177,9 @@ export function useWhatsApp() {
                   filterValue: null,
                   processFromSelf: false,
                   processGroups: false,
+                  processPrivateChats: true,
+                  allowedGroupJids: [],
+                  allowedPrivateJids: [],
                   markOnlineOnConnect: false,
                   autoApprovalMode: 'auto_approve',
                   exceptionsEnabled: false,
@@ -169,6 +195,7 @@ export function useWhatsApp() {
         if (statusData.status === 'connected') {
           logger.debug('Received connected status, forcing immediate refetch');
           queryClient.refetchQueries({ queryKey: ['whatsapp', 'status'] });
+          invalidateGroups();
         } else {
           queryClient.invalidateQueries({ queryKey: ['whatsapp', 'status'], refetchType: 'none' });
         }
@@ -204,6 +231,9 @@ export function useWhatsApp() {
             filterValue: null,
             processFromSelf: false,
             processGroups: false,
+            processPrivateChats: true,
+            allowedGroupJids: [],
+            allowedPrivateJids: [],
             markOnlineOnConnect: false,
             autoApprovalMode: 'auto_approve',
             exceptionsEnabled: false,
@@ -227,13 +257,18 @@ export function useWhatsApp() {
       cleanupStatus();
       cleanupStatusChange();
     };
-  }, [on, socketConnected, queryClient]);
+  }, [on, socketConnected, queryClient, invalidateGroups]);
 
   return {
     // Status
     status: statusQuery.data,
     isLoading: statusQuery.isLoading,
     error: statusQuery.error,
+
+    // Group picker
+    groups: groupsQuery.data?.groups ?? [],
+    isLoadingGroups: groupsQuery.isLoading,
+    refreshGroups: () => groupsQuery.refetch(),
 
     // Actions
     connect: connectMutation.mutate,

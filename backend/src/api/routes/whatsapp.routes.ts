@@ -12,6 +12,7 @@ router.use(authMiddleware);
  * Get current WhatsApp connection status
  */
 router.get('/status', whatsappController.getStatus);
+router.get('/groups', whatsappController.getParticipatingGroups);
 
 /**
  * POST /api/whatsapp/connect

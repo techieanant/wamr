@@ -28,6 +28,9 @@ export const getStatus = async (
           filterValue: conn.filterValue,
           processFromSelf: conn.processFromSelf,
           processGroups: conn.processGroups,
+          processPrivateChats: conn.processPrivateChats,
+          allowedGroupJids: conn.allowedGroupJids,
+          allowedPrivateJids: conn.allowedPrivateJids,
           markOnlineOnConnect: conn.markOnlineOnConnect,
           autoApprovalMode: conn.autoApprovalMode,
           exceptionsEnabled: conn.exceptionsEnabled,
@@ -72,6 +75,9 @@ export const getStatus = async (
         filterValue: activeConnection.filterValue,
         processFromSelf: activeConnection.processFromSelf,
         processGroups: activeConnection.processGroups,
+        processPrivateChats: activeConnection.processPrivateChats,
+        allowedGroupJids: activeConnection.allowedGroupJids,
+        allowedPrivateJids: activeConnection.allowedPrivateJids,
         markOnlineOnConnect: activeConnection.markOnlineOnConnect,
         autoApprovalMode: activeConnection.autoApprovalMode,
         exceptionsEnabled: activeConnection.exceptionsEnabled,
@@ -114,6 +120,9 @@ export const getStatus = async (
       filterValue: connection.filterValue,
       processFromSelf: connection.processFromSelf,
       processGroups: connection.processGroups,
+      processPrivateChats: connection.processPrivateChats,
+      allowedGroupJids: connection.allowedGroupJids,
+      allowedPrivateJids: connection.allowedPrivateJids,
       markOnlineOnConnect: connection.markOnlineOnConnect,
       autoApprovalMode: connection.autoApprovalMode,
       exceptionsEnabled: connection.exceptionsEnabled,
@@ -122,6 +131,22 @@ export const getStatus = async (
   } catch (error) {
     logger.error({ error }, 'Failed to get WhatsApp status');
     next(error);
+  }
+};
+
+/**
+ * List groups the linked account participates in, for the chat allowlist UI.
+ */
+export const getParticipatingGroups = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const groups = await whatsappClientService.getParticipatingGroups();
+    res.json({ groups });
+  } catch (error) {
+    logger.error({ error }, 'Failed to list WhatsApp groups');
+    res.status(503).json({
+      success: false,
+      message: error instanceof Error ? error.message : 'WhatsApp is not connected',
+    });
   }
 };
 
@@ -230,8 +255,16 @@ export const updateMessageFilter = async (
       return;
     }
 
-    const { filterType, filterValue, processFromSelf, processGroups, markOnlineOnConnect } =
-      result.data;
+    const {
+      filterType,
+      filterValue,
+      processFromSelf,
+      processGroups,
+      processPrivateChats,
+      allowedGroupJids,
+      allowedPrivateJids,
+      markOnlineOnConnect,
+    } = result.data;
 
     // Update filter configuration and message source options
     const updated = await whatsappConnectionRepository.updateMessageFilter(
@@ -240,6 +273,9 @@ export const updateMessageFilter = async (
       {
         ...(processFromSelf !== undefined && { processFromSelf }),
         ...(processGroups !== undefined && { processGroups }),
+        ...(processPrivateChats !== undefined && { processPrivateChats }),
+        ...(allowedGroupJids !== undefined && { allowedGroupJids }),
+        ...(allowedPrivateJids !== undefined && { allowedPrivateJids }),
         ...(markOnlineOnConnect !== undefined && { markOnlineOnConnect }),
       }
     );
@@ -258,7 +294,16 @@ export const updateMessageFilter = async (
     }
 
     logger.info(
-      { filterType, filterValue, processFromSelf, processGroups, markOnlineOnConnect },
+      {
+        filterType,
+        filterValue,
+        processFromSelf,
+        processGroups,
+        processPrivateChats,
+        allowedGroupJids,
+        allowedPrivateJids,
+        markOnlineOnConnect,
+      },
       'Message filter updated'
     );
 
@@ -269,6 +314,9 @@ export const updateMessageFilter = async (
       filterValue: updated.filterValue,
       processFromSelf: updated.processFromSelf,
       processGroups: updated.processGroups,
+      processPrivateChats: updated.processPrivateChats,
+      allowedGroupJids: updated.allowedGroupJids,
+      allowedPrivateJids: updated.allowedPrivateJids,
       markOnlineOnConnect: updated.markOnlineOnConnect,
     });
   } catch (error) {

@@ -108,6 +108,15 @@ export class WhatsAppConnectionRepository {
     if (data.autoApprovalMode !== undefined) {
       updateData.autoApprovalMode = data.autoApprovalMode;
     }
+    if (data.processPrivateChats !== undefined) {
+      updateData.processPrivateChats = data.processPrivateChats ? 1 : 0;
+    }
+    if (data.allowedGroupJids !== undefined) {
+      updateData.allowedGroupJids = data.allowedGroupJids;
+    }
+    if (data.allowedPrivateJids !== undefined) {
+      updateData.allowedPrivateJids = data.allowedPrivateJids;
+    }
     if (data.markOnlineOnConnect !== undefined) {
       updateData.markOnlineOnConnect = data.markOnlineOnConnect ? 1 : 0;
     }
@@ -147,7 +156,14 @@ export class WhatsAppConnectionRepository {
   async updateMessageFilter(
     filterType: 'prefix' | 'keyword' | null,
     filterValue: string | null,
-    options?: { processFromSelf?: boolean; processGroups?: boolean; markOnlineOnConnect?: boolean }
+    options?: {
+      processFromSelf?: boolean;
+      processGroups?: boolean;
+      processPrivateChats?: boolean;
+      allowedGroupJids?: string[];
+      allowedPrivateJids?: string[];
+      markOnlineOnConnect?: boolean;
+    }
   ): Promise<WhatsAppConnection | undefined> {
     const connections = await this.findAll();
 
@@ -161,6 +177,9 @@ export class WhatsAppConnectionRepository {
       updatedAt: string;
       processFromSelf?: boolean;
       processGroups?: boolean;
+      processPrivateChats?: boolean;
+      allowedGroupJids?: string[];
+      allowedPrivateJids?: string[];
       markOnlineOnConnect?: boolean;
     } = {
       filterType,
@@ -172,6 +191,15 @@ export class WhatsAppConnectionRepository {
     }
     if (options?.processGroups !== undefined) {
       updateData.processGroups = options.processGroups;
+    }
+    if (options?.processPrivateChats !== undefined) {
+      updateData.processPrivateChats = options.processPrivateChats;
+    }
+    if (options?.allowedGroupJids !== undefined) {
+      updateData.allowedGroupJids = options.allowedGroupJids;
+    }
+    if (options?.allowedPrivateJids !== undefined) {
+      updateData.allowedPrivateJids = options.allowedPrivateJids;
     }
     if (options?.markOnlineOnConnect !== undefined) {
       updateData.markOnlineOnConnect = options.markOnlineOnConnect;
@@ -211,6 +239,10 @@ export class WhatsAppConnectionRepository {
       filterValue: row.filterValue,
       processFromSelf: Boolean(row.processFromSelf),
       processGroups: Boolean(row.processGroups),
+      processPrivateChats:
+        row.processPrivateChats === null ? true : Boolean(row.processPrivateChats),
+      allowedGroupJids: Array.isArray(row.allowedGroupJids) ? row.allowedGroupJids : [],
+      allowedPrivateJids: Array.isArray(row.allowedPrivateJids) ? row.allowedPrivateJids : [],
       markOnlineOnConnect: Boolean(row.markOnlineOnConnect),
       autoApprovalMode:
         (row.autoApprovalMode as 'auto_approve' | 'auto_deny' | 'manual') || 'auto_approve',

@@ -7,6 +7,7 @@ import { QRCodeDisplay } from '../components/whatsapp/qr-code-display';
 import { ConnectionStatus } from '../components/whatsapp/connection-status';
 import { MessageFilterForm } from '../components/whatsapp/message-filter-form';
 import { MessageSourcesCard } from '../components/whatsapp/message-sources-card';
+import { ChatScopeCard } from '../components/whatsapp/chat-scope-card';
 import { PhoneNotificationsCard } from '../components/whatsapp/phone-notifications-card';
 import { Smartphone, Loader2, RefreshCw, Trash2, AlertTriangle } from 'lucide-react';
 import type { MessageFilterType } from '../types/whatsapp.types';
@@ -29,6 +30,9 @@ export default function WhatsAppConnection() {
     connect,
     resetSession,
     updateFilter,
+    groups,
+    isLoadingGroups,
+    refreshGroups,
     isConnecting,
     isResettingSession,
     isUpdatingFilter,
@@ -159,6 +163,9 @@ export default function WhatsAppConnection() {
         ...payload,
         processFromSelf: status.processFromSelf,
         processGroups: status.processGroups,
+        processPrivateChats: status.processPrivateChats,
+        allowedGroupJids: status.allowedGroupJids,
+        allowedPrivateJids: status.allowedPrivateJids,
         markOnlineOnConnect: status.markOnlineOnConnect,
       },
       {
@@ -196,6 +203,9 @@ export default function WhatsAppConnection() {
         filterValue: status.filterValue,
         processFromSelf,
         processGroups,
+        processPrivateChats: status.processPrivateChats,
+        allowedGroupJids: status.allowedGroupJids,
+        allowedPrivateJids: status.allowedPrivateJids,
         markOnlineOnConnect: status.markOnlineOnConnect,
       },
       {
@@ -235,6 +245,9 @@ export default function WhatsAppConnection() {
         filterValue: status.filterValue,
         processFromSelf: status.processFromSelf,
         processGroups: status.processGroups,
+        processPrivateChats: status.processPrivateChats,
+        allowedGroupJids: status.allowedGroupJids,
+        allowedPrivateJids: status.allowedPrivateJids,
         markOnlineOnConnect,
       },
       {
@@ -251,6 +264,50 @@ export default function WhatsAppConnection() {
             title: 'Update failed',
             description:
               error instanceof Error ? error.message : 'Failed to update phone notifications',
+            variant: 'destructive',
+          });
+        },
+      }
+    );
+  };
+
+  const handleChatScopeSave = (
+    processPrivateChats: boolean,
+    allowedGroupJids: string[],
+    allowedPrivateJids: string[]
+  ) => {
+    if (!status) {
+      toast({
+        title: 'Unable to save chat allowlist',
+        description: 'Connection status is not yet loaded. Please try again in a moment.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    updateFilter(
+      {
+        filterType: status.filterType,
+        filterValue: status.filterValue,
+        processFromSelf: status.processFromSelf,
+        processGroups: status.processGroups,
+        processPrivateChats,
+        allowedGroupJids,
+        allowedPrivateJids,
+        markOnlineOnConnect: status.markOnlineOnConnect,
+      },
+      {
+        onSuccess: () => {
+          toast({
+            title: 'Chat allowlist saved',
+            description: `${allowedGroupJids.length} group(s) allowed; private chats ${
+              processPrivateChats ? 'allowed' : 'blocked'
+            }.`,
+          });
+        },
+        onError: (error) => {
+          toast({
+            title: 'Update failed',
+            description: error instanceof Error ? error.message : 'Failed to save chat allowlist',
             variant: 'destructive',
           });
         },
@@ -353,6 +410,20 @@ export default function WhatsAppConnection() {
           processFromSelf={status?.processFromSelf ?? false}
           processGroups={status?.processGroups ?? false}
           onSave={handleMessageSourcesSave}
+          isSaving={isUpdatingFilter}
+        />
+      )}
+
+      {/* Chat allowlist – only show when connected */}
+      {isConnected && (
+        <ChatScopeCard
+          processPrivateChats={status?.processPrivateChats ?? true}
+          allowedGroupJids={status?.allowedGroupJids ?? []}
+          allowedPrivateJids={status?.allowedPrivateJids ?? []}
+          groups={groups}
+          groupsLoading={isLoadingGroups}
+          onSave={handleChatScopeSave}
+          onRefreshGroups={refreshGroups}
           isSaving={isUpdatingFilter}
         />
       )}

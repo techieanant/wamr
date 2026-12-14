@@ -17,6 +17,9 @@ export interface WhatsAppConnection {
   filterValue: string | null;
   processFromSelf: boolean;
   processGroups: boolean;
+  processPrivateChats: boolean;
+  allowedGroupJids: string[];
+  allowedPrivateJids: string[];
   markOnlineOnConnect: boolean;
   autoApprovalMode: AutoApprovalMode;
   exceptionsEnabled: boolean;
@@ -45,6 +48,9 @@ export interface UpdateWhatsAppConnection {
   status?: WhatsAppConnectionStatus;
   lastConnectedAt?: Date | null;
   qrCodeGeneratedAt?: Date | null;
+  processPrivateChats?: boolean;
+  allowedGroupJids?: string[];
+  allowedPrivateJids?: string[];
   markOnlineOnConnect?: boolean;
   autoApprovalMode?: AutoApprovalMode;
   exceptionsEnabled?: boolean;
@@ -63,6 +69,9 @@ export interface WhatsAppConnectionResponse {
   filterValue: string | null;
   processFromSelf: boolean;
   processGroups: boolean;
+  processPrivateChats: boolean;
+  allowedGroupJids: string[];
+  allowedPrivateJids: string[];
   markOnlineOnConnect: boolean;
   autoApprovalMode: AutoApprovalMode;
   exceptionsEnabled: boolean;

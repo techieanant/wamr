@@ -108,7 +108,8 @@ export class ConversationService {
     message: string,
     replyJid?: string,
     contactName?: string | null,
-    phoneNumber?: string
+    phoneNumber?: string,
+    isGroup = false
   ): Promise<ConversationResponse> {
     logger.info(
       { phoneNumberHash, message, contactName, hasPhoneNumber: !!phoneNumber },
@@ -271,7 +272,7 @@ export class ConversationService {
     );
 
     // Handle the intent based on current state
-    const response = await this.handleIntent(session, intent);
+    const response = await this.handleIntent(session, intent, isGroup);
 
     return response;
   }
@@ -281,7 +282,8 @@ export class ConversationService {
    */
   private async handleIntent(
     session: ConversationSessionModel,
-    intent: IntentResult
+    intent: IntentResult,
+    isGroup = false
   ): Promise<ConversationResponse> {
     const currentState = session.state;
 
@@ -319,7 +321,7 @@ export class ConversationService {
     switch (currentState) {
       case 'IDLE':
         logger.info({ sessionId: session.id }, '🔍 DEBUG: Calling handleIdleState');
-        return this.handleIdleState(session, intent);
+        return this.handleIdleState(session, intent, isGroup);
 
       case 'SEARCHING':
         // User shouldn't send messages while searching, but if they do, ignore
@@ -361,9 +363,16 @@ export class ConversationService {
    */
   private async handleIdleState(
     session: ConversationSessionModel,
-    intent: IntentResult
+    intent: IntentResult,
+    isGroup = false
   ): Promise<ConversationResponse> {
     if (intent.intent !== 'media_request' || !intent.query || !intent.mediaType) {
+      // A group message that reached us without a media request (e.g. a bare
+      // mention) must not trigger the help spam. Reply only when addressed
+      // with an actual request.
+      if (isGroup) {
+        return this.createResponse(session, '', 'IDLE');
+      }
       return this.createResponse(
         session,
         'I can help you find movies and TV series! Try saying something like:\n\n' +
