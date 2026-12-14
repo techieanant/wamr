@@ -17,6 +17,32 @@ export const adminUsers = sqliteTable(
   })
 );
 
+// WebAuthn credentials (passkeys) for admin sign-in.
+export const webauthnCredentials = sqliteTable(
+  'webauthn_credentials',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    adminUserId: integer('admin_user_id')
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: 'cascade' }),
+    credentialId: text('credential_id').notNull().unique(),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    // JSON-encoded AuthenticatorTransportFuture[] or NULL when not reported.
+    transports: text('transports'),
+    deviceType: text('device_type', { enum: ['singleDevice', 'multiDevice'] }).notNull(),
+    backedUp: integer('backed_up').notNull().default(0),
+    name: text('name').notNull(),
+    createdAt: text('created_at')
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+    lastUsedAt: text('last_used_at'),
+  },
+  (table) => ({
+    adminUserIdx: index('idx_webauthn_admin_user').on(table.adminUserId),
+  })
+);
+
 // WhatsApp Connections Table
 export const whatsappConnections = sqliteTable(
   'whatsapp_connections',

@@ -27,6 +27,7 @@ import {
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { AlertCircle } from 'lucide-react';
 import { setupService } from '../services/setup.service';
+import { PasskeyManagementCard } from '../components/passkey-management-card';
 import {
   Settings as SettingsIcon,
   User,
@@ -656,6 +657,9 @@ export default function SettingsPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Passkeys */}
+      <PasskeyManagementCard />
 
       {/* Backup Codes */}
       <Card>

@@ -1,6 +1,6 @@
 {
   "name": "wamr-backend",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "WhatsApp Media Request Manager - Backend API",
   "main": "dist/index.js",
   "type": "module",
@@ -42,6 +42,7 @@
   "license": "MIT",
   "dependencies": {
     "@hapi/boom": "^10.0.1",
+    "@simplewebauthn/server": "^13.3.3",
     "@types/qrcode": "^1.5.6",
     "@whiskeysockets/baileys": "7.0.0-rc13",
     "axios": "^1.6.8",

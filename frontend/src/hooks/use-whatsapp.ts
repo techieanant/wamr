@@ -79,6 +79,9 @@ export function useWhatsApp() {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     refetchOnMount: true,
+    // A 429 (or 401 during re-auth) must never leave the page stuck on
+    // "Loading WhatsApp status..." forever.
+    retry: false,
   });
 
   // Groups available for the chat allowlist picker (only useful when connected)

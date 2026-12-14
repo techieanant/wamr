@@ -10,6 +10,8 @@ interface RateLimitConfig {
   windowMs: number;
   maxRequests: number;
   keyGenerator?: (req: Request) => string;
+  /** Requests that should not consume a slot (e.g. read-only UI polling). */
+  skip?: (req: Request) => boolean;
 }
 
 /**
@@ -19,6 +21,11 @@ interface RateLimitConfig {
  */
 export function createRateLimitMiddleware(config: RateLimitConfig) {
   return (req: Request, res: Response, next: NextFunction): void => {
+    if (config.skip?.(req)) {
+      next();
+      return;
+    }
+
     // Generate key (default to IP address)
     const key = config.keyGenerator
       ? config.keyGenerator(req)
@@ -63,9 +70,14 @@ export function createRateLimitMiddleware(config: RateLimitConfig) {
 /**
  * Admin API rate limiter (100 requests per 15 minutes)
  */
+// Read-only requests drive normal UI polling (status, settings, lists across
+// several tabs). They share one IP bucket, so counting them here would lock
+// the UI out after a few page loads. Login/passkey have their own limiters;
+// this one guards state-changing requests.
 export const adminRateLimiter = createRateLimitMiddleware({
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   maxRequests: env.RATE_LIMIT_MAX_REQUESTS,
+  skip: (req) => req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS',
 });
 
 /**

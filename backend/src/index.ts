@@ -12,6 +12,7 @@ import { errorHandler, notFoundHandler } from './api/middleware/error-handler.mi
 import { adminRateLimiter } from './api/middleware/rate-limit.middleware';
 import { closeDatabaseConnection } from './db';
 import authRoutes from './api/routes/auth.routes';
+import webauthnRoutes from './api/routes/webauthn.routes';
 import setupRoutes from './api/routes/setup.routes';
 import whatsappRoutes from './api/routes/whatsapp.routes';
 import servicesRoutes from './api/routes/services.routes';
@@ -101,6 +102,9 @@ function createApp(): Express {
 
   // API routes (auth routes have their own rate limiting in controllers)
   app.use('/api/auth', authRoutes);
+
+  // WebAuthn routes own their rate limiting; login endpoints must stay public.
+  app.use('/api/webauthn', webauthnRoutes);
 
   // Setup routes - no rate limiting (setup wizard must be accessible)
   app.use('/api/setup', setupRoutes);

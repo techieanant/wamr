@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { apiClient } from '../services/api.client';
+import { webauthnService } from '../services/webauthn.service';
 import type {
   LoginCredentials,
   AuthUser,
@@ -20,6 +21,7 @@ interface AuthState {
 
   // Actions
   login: (credentials: LoginCredentials) => Promise<void>;
+  loginWithPasskey: () => Promise<void>;
   logout: () => Promise<void>;
   clearError: () => void;
   checkAuth: () => Promise<void>;
@@ -58,6 +60,35 @@ export const useAuth = create<AuthState>()(
           });
         } catch (error: unknown) {
           const errorMessage = error instanceof Error ? error.message : 'Login failed';
+          set({
+            user: null,
+            isAuthenticated: false,
+            isLoading: false,
+            error: errorMessage,
+            initialized: true,
+          });
+          throw error;
+        }
+      },
+
+      /**
+       * Sign in with a discoverable passkey. Session cookie is set by the server.
+       */
+      loginWithPasskey: async () => {
+        set({ isLoading: true, error: null });
+
+        try {
+          await webauthnService.signInWithPasskey();
+          const currentUserResponse = await apiClient.get<CurrentUserResponse>('/api/auth/me');
+          set({
+            user: currentUserResponse.data.user,
+            isAuthenticated: true,
+            isLoading: false,
+            error: null,
+            initialized: true,
+          });
+        } catch (error: unknown) {
+          const errorMessage = error instanceof Error ? error.message : 'Passkey sign-in failed';
           set({
             user: null,
             isAuthenticated: false,

@@ -172,6 +172,27 @@ describe('Rate Limit Middleware', () => {
       expect(rateLimiterService.isAllowed).toHaveBeenCalled();
       expect(mockNext).toHaveBeenCalled();
     });
+
+    it.each(['GET', 'HEAD', 'OPTIONS'])('does not count %s read requests', (method) => {
+      (rateLimiterService.isAllowed as Mock).mockReturnValue(false);
+      mockRequest.method = method;
+
+      adminRateLimiter(mockRequest as Request, mockResponse as Response, mockNext);
+
+      expect(rateLimiterService.isAllowed).not.toHaveBeenCalled();
+      expect(mockNext).toHaveBeenCalled();
+    });
+
+    it('still counts state-changing requests', () => {
+      (rateLimiterService.isAllowed as Mock).mockReturnValue(true);
+      (rateLimiterService.getRemaining as Mock).mockReturnValue(99);
+      mockRequest.method = 'POST';
+
+      adminRateLimiter(mockRequest as Request, mockResponse as Response, mockNext);
+
+      expect(rateLimiterService.isAllowed).toHaveBeenCalled();
+      expect(mockNext).toHaveBeenCalled();
+    });
   });
 
   describe('loginRateLimiter', () => {

@@ -44,6 +44,12 @@ const envSchema = z.object({
   // CORS
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
 
+  // WebAuthn / passkeys. RP ID defaults to the hostname of CORS_ORIGIN;
+  // origin is explicit so it can never be derived from an untrusted Host header.
+  WEBAUTHN_RP_ID: z.string().optional(),
+  // Comma-separated allowlist of exact origins; defaults to CORS_ORIGIN.
+  WEBAUTHN_ORIGIN: z.string().optional(),
+
   // Rate Limiting
   RATE_LIMIT_WINDOW_MS: z.string().transform(Number).default('900000'), // 15 minutes
   RATE_LIMIT_MAX_REQUESTS: z.string().transform(Number).default('100'),

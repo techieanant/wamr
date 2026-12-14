@@ -12,8 +12,21 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const { login, error, clearError } = useAuth();
+  const { login, loginWithPasskey, error, clearError } = useAuth();
   const navigate = useNavigate();
+
+  const handlePasskeySignIn = async () => {
+    clearError();
+    setIsLoading(true);
+    try {
+      await loginWithPasskey();
+      navigate('/dashboard');
+    } catch {
+      // Error is handled by the auth store
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -75,6 +88,16 @@ export function LoginPage() {
 
             <Button type="submit" className="w-full" disabled={isLoading}>
               {isLoading ? 'Signing in...' : 'Sign In'}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              onClick={handlePasskeySignIn}
+              disabled={isLoading}
+            >
+              Sign in with a passkey
             </Button>
 
             <div className="text-center">
