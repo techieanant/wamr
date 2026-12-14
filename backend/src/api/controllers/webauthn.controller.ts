@@ -7,6 +7,14 @@ import { logger } from '../../config/logger.js';
 
 const PASSKEY_RATE_LIMIT = { max: 10, windowMs: 15 * 60 * 1000 };
 
+function requestOrigin(req: Request): string | undefined {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin) return origin;
+  const host = req.headers.host;
+  if (typeof host === 'string' && host) return `http://${host}`;
+  return undefined;
+}
+
 function clientIp(req: Request): string {
   return req.ip || 'unknown';
 }
@@ -51,7 +59,11 @@ export class WebAuthnController {
         return;
       }
       if (rateLimited(req, res, 'passkey-register')) return;
-      const result = await webauthnService.beginRegistration(user.userId, user.username);
+      const result = await webauthnService.beginRegistration(
+        user.userId,
+        user.username,
+        requestOrigin(req)
+      );
       res.set('Cache-Control', 'no-store');
       res.status(200).json({ success: true, data: result });
     } catch (error) {
@@ -75,7 +87,8 @@ export class WebAuthnController {
         challengeId,
         user.userId,
         credential as RegistrationResponseJSON,
-        name
+        name,
+        requestOrigin(req)
       );
       res.status(201).json({ success: true, data: { credential: registered } });
     } catch (error) {
@@ -139,7 +152,7 @@ export class WebAuthnController {
   async authenticationOptions(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       if (rateLimited(req, res, 'passkey-login')) return;
-      const result = await webauthnService.beginAuthentication();
+      const result = await webauthnService.beginAuthentication(requestOrigin(req));
       res.set('Cache-Control', 'no-store');
       res.status(200).json({ success: true, data: result });
     } catch (error) {
@@ -154,7 +167,8 @@ export class WebAuthnController {
       const { challengeId, credential } = req.body;
       const user = await webauthnService.completeAuthentication(
         challengeId,
-        credential as AuthenticationResponseJSON
+        credential as AuthenticationResponseJSON,
+        requestOrigin(req)
       );
       issueSession(res, user);
       logger.info({ userId: user.id, username: user.username }, 'Passkey login successful');

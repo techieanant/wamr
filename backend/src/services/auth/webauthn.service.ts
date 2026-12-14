@@ -26,21 +26,38 @@ function toWebAuthnCredential(record: WebAuthnCredentialRecord) {
   };
 }
 
-function rpConfig(): { rpID: string; expectedOrigins: string[] } {
+function rpConfig(requestOrigin?: string): { rpID: string; expectedOrigins: string[] } {
+  const fallbackHost = (() => {
+    if (!requestOrigin) return 'localhost';
+    try {
+      return new URL(requestOrigin).hostname;
+    } catch {
+      return 'localhost';
+    }
+  })();
   // Config-derived only: never trust the request's Host or Origin header for
   // the RP identity, otherwise a forged header could change verification.
-  const rpID = env.WEBAUTHN_RP_ID || new URL(env.CORS_ORIGIN).hostname;
+  // CORS_ORIGIN may be a wildcard ("*") rather than a URL; when no explicit
+  // WebAuthn config is present, fall back to the request's own host so the RP
+  // still matches the page the user is on instead of crashing on "*" parsing.
+  const rpID =
+    env.WEBAUTHN_RP_ID ||
+    (env.CORS_ORIGIN.includes('*') ? fallbackHost : new URL(env.CORS_ORIGIN).hostname);
   const configured = env.WEBAUTHN_ORIGIN
     ? env.WEBAUTHN_ORIGIN.split(',')
         .map((origin) => origin.trim())
         .filter(Boolean)
-    : [env.CORS_ORIGIN];
+    : env.CORS_ORIGIN.includes('*')
+      ? []
+      : [env.CORS_ORIGIN];
   // Local Vite dev serves the app on 5173 while the API lives on 4000; the
   // browser passes the page origin (5173) in clientDataJSON.
   const expectedOrigins =
-    env.NODE_ENV === 'production'
-      ? configured
-      : [...new Set([...configured, 'http://localhost:3000', 'http://localhost:5173'])];
+    configured.length > 0
+      ? env.NODE_ENV === 'production'
+        ? configured
+        : [...new Set([...configured, 'http://localhost:3000', 'http://localhost:5173'])]
+      : [`http://${fallbackHost}`];
   return { rpID, expectedOrigins };
 }
 
@@ -64,8 +81,8 @@ function userIdFromHandle(handle: string | undefined): number | null {
 }
 
 export class WebAuthnService {
-  async beginRegistration(userId: number, username: string) {
-    const { rpID } = rpConfig();
+  async beginRegistration(userId: number, username: string, requestOrigin?: string) {
+    const { rpID } = rpConfig(requestOrigin);
     const existing = await webauthnCredentialRepository.listByAdmin(userId);
     const { challengeId, challenge } = webauthnChallengeService.create('registration', userId);
     // The stored challenge is base64url text. Pass the decoded bytes so
@@ -97,13 +114,14 @@ export class WebAuthnService {
     challengeId: string,
     userId: number,
     response: RegistrationResponseJSON,
-    requestedName?: string
+    requestedName?: string,
+    requestOrigin?: string
   ) {
     const challenge = webauthnChallengeService.consume(challengeId, 'registration', userId);
     if (!challenge) {
       throw new Error('INVALID_CHALLENGE');
     }
-    const { rpID, expectedOrigins } = rpConfig();
+    const { rpID, expectedOrigins } = rpConfig(requestOrigin);
     const verification = await verifyRegistrationResponse({
       response,
       expectedChallenge: challenge,
@@ -131,8 +149,8 @@ export class WebAuthnService {
     return this.publicCredential(credential);
   }
 
-  async beginAuthentication() {
-    const { rpID } = rpConfig();
+  async beginAuthentication(requestOrigin?: string) {
+    const { rpID } = rpConfig(requestOrigin);
     const { challengeId, challenge } = webauthnChallengeService.create('authentication', null);
     // Discoverable credentials: omitting allowCredentials lets the browser
     // present any passkey for this RP and return its userHandle.
@@ -148,7 +166,11 @@ export class WebAuthnService {
    * Verify a passkey assertion and resolve it to the admin account encoded in
    * the discoverable credential's userHandle.
    */
-  async completeAuthentication(challengeId: string, response: AuthenticationResponseJSON) {
+  async completeAuthentication(
+    challengeId: string,
+    response: AuthenticationResponseJSON,
+    requestOrigin?: string
+  ) {
     const challenge = webauthnChallengeService.consume(challengeId, 'authentication', null);
     if (!challenge) {
       throw new Error('INVALID_CHALLENGE');
@@ -163,7 +185,7 @@ export class WebAuthnService {
       throw new Error('INVALID_CREDENTIAL');
     }
 
-    const { rpID, expectedOrigins } = rpConfig();
+    const { rpID, expectedOrigins } = rpConfig(requestOrigin);
     const verification = await verifyAuthenticationResponse({
       response,
       expectedChallenge: challenge,

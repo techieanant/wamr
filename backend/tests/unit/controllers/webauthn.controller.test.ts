@@ -7,6 +7,14 @@ const { beginRegistration, completeAuthentication, generateToken } = vi.hoisted(
   generateToken: vi.fn(() => 'session-token'),
 }));
 
+function makeReq(extra: Record<string, unknown> = {}) {
+  return {
+    ip: '127.0.0.1',
+    headers: { origin: 'https://wamr.example.com', host: 'wamr.example.com' },
+    ...extra,
+  } as unknown as Request;
+}
+
 vi.mock('../../../src/services/auth/webauthn.service.js', () => ({
   webauthnService: { beginRegistration, completeAuthentication },
 }));
@@ -44,19 +52,21 @@ describe('WebAuthnController', () => {
   it('sets no-store and returns registration options', async () => {
     const options = { challengeId: 'c1', options: { rp: { name: 'WAMR' } } };
     beginRegistration.mockResolvedValue(options);
-    const req = { user: { userId: 1, username: 'admin' }, ip: '127.0.0.1' } as unknown as Request;
+    const req = makeReq({ user: { userId: 1, username: 'admin' } });
     const res = makeRes();
     await webauthnController.registrationOptions(req, res, next);
     expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(res.status).toHaveBeenCalledWith(200);
+    expect(beginRegistration).toHaveBeenCalledWith(
+      1,
+      'admin',
+      'https://wamr.example.com'
+    );
   });
 
   it('issues the shared auth cookie after passkey login', async () => {
     completeAuthentication.mockResolvedValue({ id: 1, username: 'admin' });
-    const req = {
-      body: { challengeId: 'c1', credential: { id: 'abc', response: {} } },
-      ip: '127.0.0.1',
-    } as unknown as Request;
+    const req = makeReq({ body: { challengeId: 'c1', credential: { id: 'abc', response: {} } } });
     const res = makeRes();
     await webauthnController.authenticationVerify(req, res);
     expect(generateToken).toHaveBeenCalledWith({ userId: 1, username: 'admin' });
@@ -70,10 +80,7 @@ describe('WebAuthnController', () => {
 
   it('returns generic credentials error for invalid challenges', async () => {
     completeAuthentication.mockRejectedValue(new Error('INVALID_CHALLENGE'));
-    const req = {
-      body: { challengeId: 'bad', credential: { id: 'abc', response: {} } },
-      ip: '127.0.0.1',
-    } as unknown as Request;
+    const req = makeReq({ body: { challengeId: 'bad', credential: { id: 'abc', response: {} } } });
     const res = makeRes();
     await webauthnController.authenticationVerify(req, res);
     expect(res.status).toHaveBeenCalledWith(401);
