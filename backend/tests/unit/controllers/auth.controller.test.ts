@@ -60,7 +60,7 @@ describe('AuthController', () => {
     vi.clearAllMocks();
     controller = new AuthController();
 
-    mockRequest = {};
+    mockRequest = { secure: false };
     mockResponse = {
       status: vi.fn().mockReturnThis(),
       json: vi.fn().mockReturnThis(),
@@ -241,7 +241,11 @@ describe('AuthController', () => {
         mockNext as NextFunction
       );
 
-      expect(mockResponse.clearCookie).toHaveBeenCalledWith('wamr-auth-token');
+      expect(mockResponse.clearCookie).toHaveBeenCalledWith('wamr-auth-token', {
+        httpOnly: true,
+        secure: false,
+        sameSite: 'strict',
+      });
       expect(mockResponse.status).toHaveBeenCalledWith(200);
       expect(mockResponse.json).toHaveBeenCalledWith({
         success: true,
@@ -256,7 +260,11 @@ describe('AuthController', () => {
         mockNext as NextFunction
       );
 
-      expect(mockResponse.clearCookie).toHaveBeenCalledWith('wamr-auth-token');
+      expect(mockResponse.clearCookie).toHaveBeenCalledWith('wamr-auth-token', {
+        httpOnly: true,
+        secure: false,
+        sameSite: 'strict',
+      });
       expect(mockResponse.status).toHaveBeenCalledWith(200);
     });
 

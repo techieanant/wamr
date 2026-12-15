@@ -10,6 +10,7 @@ import { logger } from './config/logger';
 import { webSocketService } from './services/websocket/websocket.service';
 import { errorHandler, notFoundHandler } from './api/middleware/error-handler.middleware';
 import { adminRateLimiter } from './api/middleware/rate-limit.middleware';
+import { isAllowedCorsOrigin, parseTrustProxy } from './config/http-security';
 import { closeDatabaseConnection } from './db';
 import authRoutes from './api/routes/auth.routes';
 import webauthnRoutes from './api/routes/webauthn.routes';
@@ -40,8 +41,12 @@ const __dirname = path.dirname(__filename);
 function createApp(): Express {
   const app = express();
 
-  // Trust proxy headers (for Nginx Proxy Manager)
-  app.set('trust proxy', true);
+  // Trust proxy headers from reverse proxies on private networks (Nginx Proxy
+  // Manager, Cloudflare Tunnel, etc.). Override with TRUST_PROXY. Trusting
+  // `true` took req.ip from the left-most X-Forwarded-For entry, which the
+  // client controls — that let clients spoof the key behind the login rate
+  // limit.
+  app.set('trust proxy', parseTrustProxy(env.TRUST_PROXY));
 
   // Security middleware with relaxed CSP for reverse proxy compatibility
   app.use(
@@ -57,25 +62,25 @@ function createApp(): Express {
           objectSrc: ["'none'"],
           mediaSrc: ["'self'"],
           frameSrc: ["'none'"],
+          // Helmet enables upgrade-insecure-requests by default, which rewrites
+          // every http:// subresource to https://. WAMR serves plain HTTP, so on
+          // a LAN address (http://SERVER_IP:9002) that turns the JS and CSS
+          // requests into failed TLS handshakes and the UI renders blank.
+          // Behind an HTTPS reverse proxy the page is already https and its
+          // same-origin assets are too, so the directive buys nothing there.
+          upgradeInsecureRequests: null,
         },
       },
+      // Pointless over plain HTTP (browsers ignore it on an insecure origin) and
+      // the proxy owns this header when TLS is terminated upstream.
+      strictTransportSecurity: false,
       crossOriginEmbedderPolicy: false,
     })
   );
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (origin === env.CORS_ORIGIN || env.CORS_ORIGIN === '*') {
-          return callback(null, true);
-        }
-        const allowedOrigins = [
-          'http://localhost:3000',
-          'http://localhost:3001',
-          'http://localhost:5173',
-          'http://localhost',
-        ];
-        if (allowedOrigins.includes(origin) || allowedOrigins.some((o) => origin.startsWith(o))) {
+        if (isAllowedCorsOrigin(origin, env.CORS_ORIGIN)) {
           return callback(null, true);
         }
         callback(new Error('Not allowed by CORS'));

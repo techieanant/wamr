@@ -38,7 +38,7 @@ type HandlerInternals = {
   shouldProcessMessage: (
     message: string,
     phoneNumberHash: string
-  ) => Promise<{ shouldProcess: boolean; cleanedMessage: string }>;
+  ) => Promise<{ shouldProcess: boolean; cleanedMessage: string; allowNewSearch: boolean }>;
 };
 
 // The tests reach private helpers through a typed boundary.

@@ -44,6 +44,9 @@ const envSchema = z.object({
   // CORS
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
 
+  // Reverse proxies whose X-Forwarded-* headers are trusted (see config/http-security.ts)
+  TRUST_PROXY: z.string().optional(),
+
   // WebAuthn / passkeys. RP ID defaults to the hostname of CORS_ORIGIN;
   // origin is explicit so it can never be derived from an untrusted Host header.
   WEBAUTHN_RP_ID: z.string().optional(),
