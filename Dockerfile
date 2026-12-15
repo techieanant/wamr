@@ -2,7 +2,7 @@
 # Uses Node for both building and runtime (better-sqlite3 native bindings require Node.js ABI)
 
 # Build stage - Node for reliable npm install
-FROM node:20-slim AS builder
+FROM node:22-slim AS builder
 
 WORKDIR /app
 
@@ -46,7 +46,7 @@ ENV VITE_API_URL=${VITE_API_URL}
 RUN npm run build
 
 # Production stage - Node.js runtime (required for better-sqlite3 native bindings)
-FROM node:20-slim
+FROM node:22-slim
 
 WORKDIR /app
 
