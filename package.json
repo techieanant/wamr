@@ -54,7 +54,7 @@
     ]
   },
   "dependencies": {
-    "@whiskeysockets/baileys": "7.0.0-rc13",
+    "@whiskeysockets/baileys": "7.2.3",
     "tsx": "^4.21.0"
   }
 }

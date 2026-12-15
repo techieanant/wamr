@@ -350,7 +350,12 @@ export class WhatsAppClientService {
       // Handle connection close (disconnected)
       if (connection === 'close') {
         const statusCode = (lastDisconnect?.error as Boom)?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        // 440 connectionReplaced: another client opened a session with the same
+        // credentials. Reconnecting would kick them out in a loop, so treat it
+        // like a logout (wipe session, require a fresh QR).
+        const shouldReconnect =
+          statusCode !== DisconnectReason.loggedOut &&
+          statusCode !== DisconnectReason.connectionReplaced;
 
         logger.warn(
           { statusCode, shouldReconnect, error: lastDisconnect?.error?.message },
@@ -826,11 +831,16 @@ export class WhatsAppClientService {
     hadEstablishedSession: boolean,
     isRestartRequired: boolean
   ): Promise<void> {
-    // loggedOut is the user being kicked out of the device by WhatsApp. There is no
-    // recovery path that doesn't require a fresh QR scan, so never auto-reconnect.
-    // (The close handler should also guard this, but we double-check here as a
-    // defense-in-depth — future callers of this method shouldn't need to know.)
-    if (statusCode === DisconnectReason.loggedOut) {
+    // loggedOut is the user being kicked out of the device by WhatsApp, and
+    // connectionReplaced (440) means another client took over the session. Neither
+    // has a recovery path that doesn't require a fresh QR scan, so never
+    // auto-reconnect. (The close handler should also guard this, but we
+    // double-check here as a defense-in-depth — future callers of this method
+    // shouldn't need to know.)
+    if (
+      statusCode === DisconnectReason.loggedOut ||
+      statusCode === DisconnectReason.connectionReplaced
+    ) {
       return;
     }
 

@@ -122,6 +122,19 @@ describe('WhatsAppClientService auto-reconnect', () => {
     expect(service.reconnectTimer).toBeNull();
   });
 
+  it('does NOT schedule a reconnect when status is connectionReplaced (440)', async () => {
+    await callScheduleReconnect({
+      statusCode: DisconnectReason.connectionReplaced,
+      hadEstablishedSession: true,
+      isRestartRequired: false,
+    });
+
+    // @ts-expect-error — private field
+    expect(service.reconnectAttempts).toBe(0);
+    // @ts-expect-error — private field
+    expect(service.reconnectTimer).toBeNull();
+  });
+
   it('schedules a reconnect on transient close (e.g. 428) after a real session', async () => {
     await callScheduleReconnect({
       statusCode: 428, // connectionClosed
