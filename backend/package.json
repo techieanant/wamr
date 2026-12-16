@@ -42,7 +42,7 @@
   "license": "MIT",
   "dependencies": {
     "@hapi/boom": "^10.0.1",
-    "@simplewebauthn/server": "^13.3.3",
+    "@simplewebauthn/server": "^14.2.1",
     "@types/qrcode": "^1.5.6",
     "@whiskeysockets/baileys": "7.2.3",
     "axios": "^1.22.0",

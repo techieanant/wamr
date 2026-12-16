@@ -1,11 +1,6 @@
 import { useMemo, useState, useEffect } from 'react';
-import {
-  ColumnDef,
-  flexRender,
-  getCoreRowModel,
-  useReactTable,
-  VisibilityState,
-} from '@tanstack/react-table';
+import { flexRender, useTable, stockFeatures, ColumnVisibilityState } from '@tanstack/react-table';
+import type { ColumnDef, StockFeatures } from '@tanstack/table-core';
 import type { MediaRequest, RequestStatus } from '../../types/request.types';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
@@ -33,7 +28,7 @@ interface RequestsTableProps {
   requesterSearch?: string;
   mediaTypeFilter?: 'all' | 'movie' | 'series';
   dateRange?: DateRange;
-  onColumnVisibilityChange?: (visibility: VisibilityState) => void;
+  onColumnVisibilityChange?: (visibility: ColumnVisibilityState) => void;
 }
 
 const COLUMN_VISIBILITY_KEY = 'requests-table-columns';
@@ -65,7 +60,7 @@ export function RequestsTable({
   dateRange,
   onColumnVisibilityChange,
 }: RequestsTableProps) {
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(() => {
+  const [columnVisibility, setColumnVisibility] = useState<ColumnVisibilityState>(() => {
     try {
       const saved = localStorage.getItem(COLUMN_VISIBILITY_KEY);
       return saved ? JSON.parse(saved) : {};
@@ -93,7 +88,7 @@ export function RequestsTable({
   const hasActiveFilters =
     requesterSearch || mediaTypeFilter !== 'all' || dateRange?.from || dateRange?.to;
 
-  const columns = useMemo<ColumnDef<MediaRequest>[]>(
+  const columns = useMemo<ColumnDef<StockFeatures, MediaRequest>[]>(
     () => [
       {
         accessorKey: 'id',
@@ -270,10 +265,10 @@ export function RequestsTable({
     [onDelete, onApprove, onReject, onRetry, isDeleting, isApproving, isRejecting, isRetrying]
   );
 
-  const table = useReactTable({
+  const table = useTable<StockFeatures, MediaRequest>({
+    features: stockFeatures,
     data: filteredRequests,
     columns,
-    getCoreRowModel: getCoreRowModel(),
     state: {
       columnVisibility,
     },

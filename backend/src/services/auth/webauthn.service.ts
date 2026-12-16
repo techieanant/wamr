@@ -3,7 +3,7 @@ import {
   generateRegistrationOptions,
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
-  type AuthenticatorTransportFuture,
+  type AuthenticatorTransport,
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
@@ -22,7 +22,7 @@ function toWebAuthnCredential(record: WebAuthnCredentialRecord) {
     id: record.credentialId,
     publicKey: new Uint8Array(publicKey),
     counter: record.counter,
-    transports: (record.transports ?? undefined) as AuthenticatorTransportFuture[] | undefined,
+    transports: (record.transports ?? undefined) as AuthenticatorTransport[] | undefined,
   };
 }
 
@@ -102,9 +102,7 @@ export class WebAuthnService {
       },
       excludeCredentials: existing.map((credential) => ({
         id: credential.credentialId,
-        transports: (credential.transports ?? undefined) as
-          | AuthenticatorTransportFuture[]
-          | undefined,
+        transports: (credential.transports ?? undefined) as AuthenticatorTransport[] | undefined,
       })),
     });
     return { challengeId, options };
