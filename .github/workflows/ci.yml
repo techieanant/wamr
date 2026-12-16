@@ -45,10 +45,8 @@ jobs:
 
       - name: Clean install dependencies
         run: |
-          rm -rf node_modules package-lock.json
-          rm -rf frontend/node_modules frontend/package-lock.json
-          rm -rf backend/node_modules backend/package-lock.json
-          npm install
+          rm -rf node_modules frontend/node_modules backend/node_modules
+          npm ci
 
       - name: Build project
         run: npm run build
