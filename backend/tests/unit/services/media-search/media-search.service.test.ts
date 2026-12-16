@@ -34,15 +34,15 @@ vi.mock('../../../../src/services/encryption/encryption.service', () => ({
 }));
 
 vi.mock('../../../../src/services/integrations/radarr.client', () => ({
-  RadarrClient: vi.fn(),
+  RadarrClient: vi.fn(function () {}),
 }));
 
 vi.mock('../../../../src/services/integrations/sonarr.client', () => ({
-  SonarrClient: vi.fn(),
+  SonarrClient: vi.fn(function () {}),
 }));
 
 vi.mock('../../../../src/services/integrations/overseerr.client', () => ({
-  OverseerrClient: vi.fn(),
+  OverseerrClient: vi.fn(function () {}),
 }));
 
 vi.mock('../../../../src/services/media-search/cache.service', () => ({
@@ -87,9 +87,9 @@ describe('MediaSearchService', () => {
       search: vi.fn(),
     };
 
-    vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient);
-    vi.mocked(SonarrClient).mockImplementation(() => mockSonarrClient);
-    vi.mocked(OverseerrClient).mockImplementation(() => mockOverseerrClient);
+    vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
+    vi.mocked(SonarrClient).mockImplementation(function () { return mockSonarrClient as any; });
+    vi.mocked(OverseerrClient).mockImplementation(function () { return mockOverseerrClient as any; });
   });
 
   describe('search', () => {

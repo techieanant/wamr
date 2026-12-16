@@ -246,7 +246,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           vi.mocked(encryptionService.encrypt).mockReturnValue('encrypted-phone');
 
@@ -310,7 +310,7 @@ describe('RequestApprovalService', () => {
           const mockSonarrClient = {
             addSeries: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(SonarrClient).mockImplementation(() => mockSonarrClient as any);
+          vi.mocked(SonarrClient).mockImplementation(function () { return mockSonarrClient as any; });
 
           await service.createAndProcessRequest(phoneNumberHash, phoneNumber, seriesResult, 1);
 
@@ -336,7 +336,7 @@ describe('RequestApprovalService', () => {
             getRadarrServers: vi.fn().mockResolvedValue([{ id: 1, isDefault: true }]),
             requestMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(OverseerrClient).mockImplementation(() => mockOverseerrClient as any);
+          vi.mocked(OverseerrClient).mockImplementation(function () { return mockOverseerrClient as any; });
 
           await service.createAndProcessRequest(
             phoneNumberHash,
@@ -365,7 +365,7 @@ describe('RequestApprovalService', () => {
             getSonarrServers: vi.fn().mockResolvedValue([{ id: 1, isDefault: true }]),
             requestSeries: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(OverseerrClient).mockImplementation(() => mockOverseerrClient as any);
+          vi.mocked(OverseerrClient).mockImplementation(function () { return mockOverseerrClient as any; });
 
           await service.createAndProcessRequest(phoneNumberHash, phoneNumber, seriesResult, 1);
 
@@ -393,7 +393,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockRejectedValue(new Error('Radarr API error')),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           vi.mocked(encryptionService.encrypt).mockReturnValue('encrypted-phone');
 
@@ -487,7 +487,7 @@ describe('RequestApprovalService', () => {
           const mockOverseerrClient = {
             getRadarrServers: vi.fn().mockResolvedValue([]),
           };
-          vi.mocked(OverseerrClient).mockImplementation(() => mockOverseerrClient as any);
+          vi.mocked(OverseerrClient).mockImplementation(function () { return mockOverseerrClient as any; });
 
           const result = await service.createAndProcessRequest(
             phoneNumberHash,
@@ -568,7 +568,7 @@ describe('RequestApprovalService', () => {
         const mockRadarrClient = {
           addMovie: vi.fn().mockResolvedValue(undefined),
         };
-        vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+        vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
         vi.mocked(requestHistoryRepository.create).mockResolvedValue({
           id: 1,
@@ -649,7 +649,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           const result = await service.createAndProcessRequest(
             normalPhoneHash,
@@ -726,7 +726,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           const result = await service.createAndProcessRequest(
             'stale-hash-that-does-not-match',
@@ -767,7 +767,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           const result = await service.createAndProcessRequest(
             exceptionPhoneHash,
@@ -850,7 +850,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           const result = await service.createAndProcessRequest(
             exceptionPhoneHash,
@@ -934,7 +934,7 @@ describe('RequestApprovalService', () => {
           const mockRadarrClient = {
             addMovie: vi.fn().mockResolvedValue(undefined),
           };
-          vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+          vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
 
           const result = await service.createAndProcessRequest(
             exceptionPhoneHash,
@@ -972,7 +972,7 @@ describe('RequestApprovalService', () => {
         serviceType: 'radarr',
       });
       const mockRadarrClient = { addMovie: vi.fn().mockResolvedValue(undefined) };
-      vi.mocked(RadarrClient).mockImplementation(() => mockRadarrClient as any);
+      vi.mocked(RadarrClient).mockImplementation(function () { return mockRadarrClient as any; });
       vi.mocked(requestHistoryRepository.create).mockResolvedValue({
         id: 1,
         status: 'SUBMITTED',
@@ -995,7 +995,7 @@ describe('RequestApprovalService', () => {
         serviceType: 'sonarr',
       });
       const mockSonarrClient = { addSeries: vi.fn().mockResolvedValue(undefined) };
-      vi.mocked(SonarrClient).mockImplementation(() => mockSonarrClient as any);
+      vi.mocked(SonarrClient).mockImplementation(function () { return mockSonarrClient as any; });
       vi.mocked(requestHistoryRepository.create).mockResolvedValue({
         id: 1,
         status: 'SUBMITTED',

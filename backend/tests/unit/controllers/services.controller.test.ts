@@ -31,23 +31,29 @@ vi.mock('../../../src/services/encryption/encryption.service', () => ({
   },
 }));
 vi.mock('../../../src/services/integrations/radarr.client', () => ({
-  RadarrClient: vi.fn().mockImplementation(() => ({
+  RadarrClient: vi.fn(function () {
+    return {
     testConnection: vi.fn(),
     getQualityProfiles: vi.fn(),
     getRootFolders: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/services/integrations/sonarr.client', () => ({
-  SonarrClient: vi.fn().mockImplementation(() => ({
+  SonarrClient: vi.fn(function () {
+    return {
     testConnection: vi.fn(),
     getQualityProfiles: vi.fn(),
     getRootFolders: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/services/integrations/overseerr.client', () => ({
-  OverseerrClient: vi.fn().mockImplementation(() => ({
+  OverseerrClient: vi.fn(function () {
+    return {
     testConnection: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/config/logger', () => ({
   logger: {
@@ -138,7 +144,7 @@ describe('Services Controller', () => {
       const mockClientInstance = {
         testConnection: vi.fn().mockResolvedValue(mockResult),
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await testConnection(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -540,7 +546,7 @@ describe('Services Controller', () => {
       const mockClientInstance = {
         testConnection: vi.fn().mockResolvedValue(mockResult),
       };
-      (RadarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(RadarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await testConnection(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -573,7 +579,7 @@ describe('Services Controller', () => {
       const mockClientInstance = {
         testConnection: vi.fn().mockResolvedValue(mockResult),
       };
-      (SonarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(SonarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await testConnection(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -657,7 +663,7 @@ describe('Services Controller', () => {
       const mockClientInstance = {
         testConnection: vi.fn().mockResolvedValue(mockResult),
       };
-      (SonarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(SonarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await testConnection(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -683,7 +689,7 @@ describe('Services Controller', () => {
         getQualityProfiles: vi.fn().mockResolvedValue(mockQualityProfiles),
         getRootFolders: vi.fn().mockResolvedValue(mockRootFolders),
       };
-      (RadarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(RadarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await getServiceMetadata(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -750,7 +756,7 @@ describe('Services Controller', () => {
         getQualityProfiles: vi.fn().mockResolvedValue(mockQualityProfiles),
         getRootFolders: vi.fn().mockResolvedValue(mockRootFolders),
       };
-      (RadarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(RadarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await getServiceMetadata(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -797,7 +803,7 @@ describe('Services Controller', () => {
         getQualityProfiles: vi.fn().mockResolvedValue(mockQualityProfiles),
         getRootFolders: vi.fn().mockResolvedValue(mockRootFolders),
       };
-      (SonarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(SonarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await getServiceMetadata(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -852,7 +858,7 @@ describe('Services Controller', () => {
         getQualityProfiles: vi.fn().mockResolvedValue(mockQualityProfiles),
         getRootFolders: vi.fn().mockResolvedValue(mockRootFolders),
       };
-      (SonarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(SonarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await getServiceMetadata(mockRequest as Request, mockResponse as Response, mockNext);
 

@@ -7,7 +7,7 @@ vi.mock('../../../src/repositories/admin-user.repository', () => {
     findById: vi.fn(),
   };
   return {
-    AdminUserRepository: vi.fn().mockImplementation(() => mockRepo),
+    AdminUserRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/repositories/whatsapp-connection.repository', () => {
@@ -15,7 +15,7 @@ vi.mock('../../../src/repositories/whatsapp-connection.repository', () => {
     findAll: vi.fn(),
   };
   return {
-    WhatsAppConnectionRepository: vi.fn().mockImplementation(() => mockRepo),
+    WhatsAppConnectionRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/repositories/media-service-config.repository', () => {
@@ -24,7 +24,7 @@ vi.mock('../../../src/repositories/media-service-config.repository', () => {
     update: vi.fn(),
   };
   return {
-    MediaServiceConfigRepository: vi.fn().mockImplementation(() => mockRepo),
+    MediaServiceConfigRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/repositories/request-history.repository', () => {
@@ -33,7 +33,7 @@ vi.mock('../../../src/repositories/request-history.repository', () => {
     create: vi.fn(),
   };
   return {
-    RequestHistoryRepository: vi.fn().mockImplementation(() => mockRepo),
+    RequestHistoryRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/repositories/contact.repository', () => {
@@ -42,7 +42,7 @@ vi.mock('../../../src/repositories/contact.repository', () => {
     upsert: vi.fn(),
   };
   return {
-    ContactRepository: vi.fn().mockImplementation(() => mockRepo),
+    ContactRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/repositories/setting.repository', () => {
@@ -51,7 +51,7 @@ vi.mock('../../../src/repositories/setting.repository', () => {
     upsert: vi.fn(),
   };
   return {
-    SettingRepository: vi.fn().mockImplementation(() => mockRepo),
+    SettingRepository: function () { return mockRepo; },
   };
 });
 vi.mock('../../../src/config/logger', () => ({

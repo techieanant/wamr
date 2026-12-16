@@ -683,10 +683,12 @@ describe('AdminNotificationService', () => {
           rootFolderPath: null,
           allowInsecure: false,
         });
-        mockOverseerrCtor.mockImplementation(() => ({
-          getRadarrServers: vi.fn().mockResolvedValue([{ id: 1, isDefault: true }]),
-          requestMovie: vi.fn().mockResolvedValue(undefined),
-        }));
+        mockOverseerrCtor.mockImplementation(function () {
+          return ({
+            getRadarrServers: vi.fn().mockResolvedValue([{ id: 1, isDefault: true }]),
+            requestMovie: vi.fn().mockResolvedValue(undefined),
+          });
+        });
 
         const result = await adminNotificationService.processAdminReply(
           '+11234567890',

@@ -52,22 +52,28 @@ vi.mock('../../../src/services/websocket/websocket.service', () => ({
   },
 }));
 vi.mock('../../../src/services/integrations/overseerr.client', () => ({
-  OverseerrClient: vi.fn().mockImplementation(() => ({
+  OverseerrClient: vi.fn(function () {
+    return {
     getRadarrServers: vi.fn(),
     getSonarrServers: vi.fn(),
     requestMovie: vi.fn(),
     requestSeries: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/services/integrations/radarr.client', () => ({
-  RadarrClient: vi.fn().mockImplementation(() => ({
+  RadarrClient: vi.fn(function () {
+    return {
     addMovie: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/services/integrations/sonarr.client', () => ({
-  SonarrClient: vi.fn().mockImplementation(() => ({
+  SonarrClient: vi.fn(function () {
+    return {
     addSeries: vi.fn(),
-  })),
+    };
+  }),
 }));
 vi.mock('../../../src/config/logger', () => ({
   logger: {
@@ -447,7 +453,7 @@ describe('Requests Controller', () => {
         ]),
         requestMovie: vi.fn().mockResolvedValue(undefined),
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -515,7 +521,7 @@ describe('Requests Controller', () => {
         getSonarrServers: vi.fn().mockResolvedValue([{ id: 2, isDefault: true }]),
         requestSeries: vi.fn().mockResolvedValue(undefined),
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -572,7 +578,7 @@ describe('Requests Controller', () => {
       const mockClientInstance = {
         addMovie: vi.fn().mockResolvedValue(undefined),
       };
-      (RadarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(RadarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -631,7 +637,7 @@ describe('Requests Controller', () => {
       const mockClientInstance = {
         addSeries: vi.fn().mockResolvedValue(undefined),
       };
-      (SonarrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(SonarrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -686,7 +692,7 @@ describe('Requests Controller', () => {
       const mockClientInstance = {
         getRadarrServers: vi.fn().mockResolvedValue([]), // No servers
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -728,7 +734,7 @@ describe('Requests Controller', () => {
       const mockClientInstance = {
         getSonarrServers: vi.fn().mockResolvedValue([]), // No servers
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await approveRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -1016,7 +1022,7 @@ describe('Requests Controller', () => {
         ]),
         requestMovie: vi.fn().mockResolvedValue(undefined),
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await retryRequest(mockRequest as Request, mockResponse as Response, mockNext);
 
@@ -1084,7 +1090,7 @@ describe('Requests Controller', () => {
         getRadarrServers: vi.fn().mockResolvedValue([{ id: 1, isDefault: true }]),
         requestMovie: vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED 10.0.0.197:5055')),
       };
-      (OverseerrClient as any).mockImplementation(() => mockClientInstance);
+      vi.mocked(OverseerrClient as any).mockImplementation(function () { return mockClientInstance; });
 
       await retryRequest(mockRequest as Request, mockResponse as Response, mockNext);
 

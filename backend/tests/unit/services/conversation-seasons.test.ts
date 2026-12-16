@@ -47,8 +47,8 @@ describe('ConversationService — per-season availability', () => {
 
   const mockTvDetails = (mediaInfoSeasons: Array<{ seasonNumber: number; status: number }>) => {
     vi.mocked(OverseerrClient).mockImplementation(
-      () =>
-        ({
+      function () {
+        return ({
           getTvDetails: vi.fn().mockResolvedValue({
             id: show.tmdbId,
             name: show.title,
@@ -61,7 +61,8 @@ describe('ConversationService — per-season availability', () => {
               seasons: mediaInfoSeasons.map((s, i) => ({ id: i + 1, ...s })),
             },
           }),
-        }) as any
+        }) as any;
+      }
     );
   };
 
