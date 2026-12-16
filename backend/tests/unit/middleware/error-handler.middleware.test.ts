@@ -106,10 +106,10 @@ describe('Error Handler Middleware', () => {
           requestId: 'test-request-id-123',
           method: 'GET',
           path: '/api/test',
+          // zod v4: ZodError.message is a JSON dump of issues, so only the
+          // name is logged
           error: {
             name: 'ZodError',
-            message: expect.any(String),
-            stack: expect.any(String),
           },
           errors: [
             {

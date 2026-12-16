@@ -32,16 +32,21 @@ export function errorHandler(
   // Generate request ID for tracking
   const requestId = generateRequestId();
 
-  // Log error with context
+  // Log error with context. ZodError.message is the full JSON dump of issues
+  // in zod v4, so only carry the name for it; every other error keeps the full
+  // message/stack for debugging.
   const errorContext = {
     requestId,
     method: req.method,
     path: req.path,
-    error: {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
-    },
+    error:
+      error instanceof ZodError
+        ? { name: error.name }
+        : {
+            name: error.name,
+            message: error.message,
+            stack: error.stack,
+          },
   };
 
   // Handle known AppError
@@ -59,12 +64,14 @@ export function errorHandler(
 
   // Handle Zod validation errors
   if (error instanceof ZodError) {
-    const errors = error.errors.map((err) => ({
+    const errors = error.issues.map((err) => ({
       field: err.path.join('.'),
       message: err.message,
     }));
 
-    logger.warn({ ...errorContext, errors }, 'Validation error');
+    // ZodError.message is the full JSON dump of issues in zod v4; use the
+    // error name instead so logs stay readable.
+    logger.warn({ ...errorContext, errors, error: { name: error.name } }, 'Validation error');
 
     res.status(HttpStatus.UNPROCESSABLE_ENTITY).json({
       error: 'Validation failed',

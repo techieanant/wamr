@@ -16,7 +16,7 @@ export const registrationResponseSchema = z.object({
       clientDataJSON: base64Url,
       attestationObject: base64Url,
     }),
-    clientExtensionResults: z.record(z.unknown()).default({}),
+    clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
     authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
   }),
   name: z.string().trim().min(1).max(50).optional(),
@@ -34,7 +34,7 @@ export const authenticationResponseSchema = z.object({
       signature: base64Url,
       userHandle: base64Url.nullable().optional(),
     }),
-    clientExtensionResults: z.record(z.unknown()).default({}),
+    clientExtensionResults: z.record(z.string(), z.unknown()).default({}),
     authenticatorAttachment: z.enum(['platform', 'cross-platform']).optional(),
   }),
 });
