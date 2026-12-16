@@ -2,11 +2,7 @@
  * WhatsApp connection status
  */
 export type WhatsAppStatus =
-  | 'DISCONNECTED'
-  | 'CONNECTING'
-  | 'CONNECTED'
-  | 'RECONNECTING'
-  | 'LOADING';
+  'DISCONNECTED' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'LOADING';
 
 /**
  * Message filter type

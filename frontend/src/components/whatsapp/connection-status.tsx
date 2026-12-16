@@ -78,11 +78,7 @@ export function ConnectionStatus() {
       logger.debug('Received status-change:', statusData);
 
       const statusValue = statusData.status as
-        | 'connected'
-        | 'disconnected'
-        | 'connecting'
-        | 'reconnecting'
-        | 'loading';
+        'connected' | 'disconnected' | 'connecting' | 'reconnecting' | 'loading';
 
       if (statusData.progress !== undefined) {
         setLoadingProgress(statusData.progress);

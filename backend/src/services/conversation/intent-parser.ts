@@ -6,12 +6,7 @@ import { logger } from '../../config/logger.js';
  */
 export interface IntentResult {
   intent:
-    | 'media_request'
-    | 'selection'
-    | 'confirmation'
-    | 'cancel'
-    | 'season_selection'
-    | 'unknown';
+    'media_request' | 'selection' | 'confirmation' | 'cancel' | 'season_selection' | 'unknown';
   mediaType?: MediaType;
   query?: string;
   selectionNumber?: number;

@@ -59,11 +59,10 @@ export interface SeasonInfo {
 /**
  * Conversation session model with typed JSON fields
  */
-export interface ConversationSessionModel
-  extends Omit<
-    ConversationSession,
-    'searchResults' | 'selectedResult' | 'availableSeasons' | 'selectedSeasons'
-  > {
+export interface ConversationSessionModel extends Omit<
+  ConversationSession,
+  'searchResults' | 'selectedResult' | 'availableSeasons' | 'selectedSeasons'
+> {
   searchResults: NormalizedResult[] | null;
   selectedResult: NormalizedResult | null;
   availableSeasons: SeasonInfo[] | null;
@@ -73,11 +72,10 @@ export interface ConversationSessionModel
 /**
  * Create conversation session input with typed JSON fields
  */
-export interface CreateConversationSession
-  extends Omit<
-    NewConversationSession,
-    'searchResults' | 'selectedResult' | 'availableSeasons' | 'selectedSeasons'
-  > {
+export interface CreateConversationSession extends Omit<
+  NewConversationSession,
+  'searchResults' | 'selectedResult' | 'availableSeasons' | 'selectedSeasons'
+> {
   searchResults?: NormalizedResult[] | null;
   selectedResult?: NormalizedResult | null;
   availableSeasons?: SeasonInfo[] | null;

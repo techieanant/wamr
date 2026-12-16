@@ -794,9 +794,8 @@ export class ConversationService {
             if (response.ok) {
               const imageBuffer = Buffer.from(await response.arrayBuffer());
 
-              const { whatsappClientService } = await import(
-                '../whatsapp/whatsapp-client.service.js'
-              );
+              const { whatsappClientService } =
+                await import('../whatsapp/whatsapp-client.service.js');
 
               const viewOnceSetting = await settingRepository.findByKey('sendPostersViewOnce');
               const viewOnce = viewOnceSetting?.value === true;
@@ -954,9 +953,8 @@ export class ConversationService {
             if (response.ok) {
               const imageBuffer = Buffer.from(await response.arrayBuffer());
 
-              const { whatsappClientService } = await import(
-                '../whatsapp/whatsapp-client.service.js'
-              );
+              const { whatsappClientService } =
+                await import('../whatsapp/whatsapp-client.service.js');
 
               const viewOnceSetting = await settingRepository.findByKey('sendPostersViewOnce');
               const viewOnce = viewOnceSetting?.value === true;
@@ -1472,9 +1470,8 @@ export class ConversationService {
         const replyJid = this.activeReplyJids.get(sessionId);
         if (replyJid) {
           try {
-            const { whatsappClientService } = await import(
-              '../whatsapp/whatsapp-client.service.js'
-            );
+            const { whatsappClientService } =
+              await import('../whatsapp/whatsapp-client.service.js');
             await whatsappClientService.sendMessage(replyJid, response.message);
           } catch (sendError) {
             logger.error({ sessionId, error: sendError }, 'Failed to send error message');

@@ -636,9 +636,8 @@ class AdminNotificationService {
       }
 
       // Use the existing approval flow
-      const { mediaServiceConfigRepository } = await import(
-        '../../repositories/media-service-config.repository.js'
-      );
+      const { mediaServiceConfigRepository } =
+        await import('../../repositories/media-service-config.repository.js');
 
       if (!request.serviceConfigId) {
         return `❌ Request #${request.id} has no service configuration`;

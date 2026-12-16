@@ -720,9 +720,8 @@ class MediaMonitoringService {
     // Fallback 2: try to get from active phone numbers map (if user has active session)
     if (!phoneNumber) {
       const { conversationService } = await import('../conversation/conversation.service.js');
-      const { conversationSessionRepository } = await import(
-        '../../repositories/conversation-session.repository.js'
-      );
+      const { conversationSessionRepository } =
+        await import('../../repositories/conversation-session.repository.js');
       const session = await conversationSessionRepository.findByPhoneHash(request.phoneNumberHash);
 
       if (session) {

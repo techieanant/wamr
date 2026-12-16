@@ -1,10 +1,5 @@
 export type BroadcastStatus =
-  | 'scheduled'
-  | 'sending'
-  | 'completed'
-  | 'cancelled'
-  | 'paused'
-  | 'active';
+  'scheduled' | 'sending' | 'completed' | 'cancelled' | 'paused' | 'active';
 
 export type BroadcastScheduleType = 'once' | 'recurring';
 export type RecurringPattern = 'daily' | 'weekly' | 'monthly' | 'minute' | 'hour';

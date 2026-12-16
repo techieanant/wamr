@@ -162,9 +162,8 @@ export class WebSocketService {
     // Send current WhatsApp connection status to newly connected client
     try {
       const { whatsappClientService } = await import('../whatsapp/whatsapp-client.service.js');
-      const { whatsappConnectionRepository } = await import(
-        '../../repositories/whatsapp-connection.repository.js'
-      );
+      const { whatsappConnectionRepository } =
+        await import('../../repositories/whatsapp-connection.repository.js');
 
       // Check actual client connection state first
       const isActuallyConnected = whatsappClientService.isConnected();
